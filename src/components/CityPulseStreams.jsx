@@ -45,7 +45,9 @@ const StreamCard = ({ num, title, icon: Icon, metric, barColor }) => {
   );
 };
 
-const CityPulseStreams = () => {
+const CityPulseStreams = ({ streamMetrics }) => {
+  const m = streamMetrics || {};
+
   return (
     <div className="arch-panel rounded-none border border-[#c8c5b8] bg-[#fcfbf9] p-3">
       {/* Header */}
@@ -57,7 +59,7 @@ const CityPulseStreams = () => {
               THE TEQ PULSE
             </h2>
             <span className="text-[10px] font-mono text-[#5c6370]">
-              SIX DATA STREAMS. ONE REAL-TIME PICTURE.
+              SIX DATA STREAMS. ONE REAL-TIME PICTURE. {m.ml_latency_ms ? `[ML INFERENCE: ${m.ml_latency_ms}ms]` : ''}
             </span>
           </div>
         </div>
@@ -69,7 +71,7 @@ const CityPulseStreams = () => {
           num="1"
           title="CCTV (VIDEO)"
           icon={RiVideoFill}
-          metric="1,240 frames/s"
+          metric={m.cctv_fps ? `${m.cctv_fps.toLocaleString()} frames/s` : "1,240 frames/s"}
           barColor="bg-[#0284c7]"
         />
 
@@ -77,7 +79,7 @@ const CityPulseStreams = () => {
           num="2"
           title="GPS (AMBULANCES)"
           icon={RiCompass3Fill}
-          metric="5 units tracking"
+          metric={m.ambulances_active ? `${m.ambulances_active} units tracking` : "5 units tracking"}
           barColor="bg-[#0ea5e9]"
         />
 
@@ -85,7 +87,7 @@ const CityPulseStreams = () => {
           num="3"
           title="WEATHER"
           icon={RiRainyFill}
-          metric="26°C Light Rain"
+          metric={m.weather_temp_c ? `${m.weather_temp_c}°C · Delhi Live` : "24.5°C · Delhi Live"}
           barColor="bg-[#10b981]"
         />
 
@@ -93,7 +95,7 @@ const CityPulseStreams = () => {
           num="4"
           title="ROAD SENSORS"
           icon={RiRoadMapFill}
-          metric="428 sensors"
+          metric={m.sensors_count ? `${m.sensors_count} sensors` : "428 sensors"}
           barColor="bg-[#f59e0b]"
         />
 
@@ -101,7 +103,7 @@ const CityPulseStreams = () => {
           num="5"
           title="AUDIO (SIRENS)"
           icon={RiVolumeUpFill}
-          metric="Siren detected"
+          metric="Siren pattern active"
           barColor="bg-[#ef4444]"
         />
 
@@ -109,7 +111,7 @@ const CityPulseStreams = () => {
           num="6"
           title="ACCIDENT STREAM"
           icon={RiDatabase2Fill}
-          metric="2,489,120 events"
+          metric={m.events_processed ? `${m.events_processed.toLocaleString()} events` : "2,489,120 events"}
           barColor="bg-[#8b5cf6]"
         />
       </div>

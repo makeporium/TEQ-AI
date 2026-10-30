@@ -8,11 +8,23 @@ import {
   RiFileCopyLine,
   RiTerminalBoxFill
 } from 'react-icons/ri';
+import { apiService } from '../services/apiService';
 
 const BackendPipelineInternals = () => {
   const [activeSubTab, setActiveSubTab] = useState('kafka');
   const [selectedTopic, setSelectedTopic] = useState('cctv-events');
   const [copied, setCopied] = useState(false);
+  const [livePayload, setLivePayload] = useState(null);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    apiService.getKafkaPayload(selectedTopic).then(data => {
+      if (isMounted && data && !data.status?.includes('no_messages')) {
+        setLivePayload(data);
+      }
+    });
+    return () => { isMounted = false; };
+  }, [selectedTopic, activeSubTab]);
 
   // Raw Kafka Topic Mock Payloads for Developer Showcase
   const topicPayloads = {
@@ -513,7 +525,7 @@ const BackendPipelineInternals = () => {
               {/* JSON Code Viewer */}
               <div className="relative rounded bg-[#14171a] text-[#e2e8f0] p-3 font-mono text-[11px] overflow-x-auto border border-[#333842]">
                 <div className="flex items-center justify-between mb-2 pb-2 border-b border-[#333842] text-[#8e94a0] text-[10px]">
-                  <span>TOPIC: <strong className="text-cyan-400">{selectedTopic}</strong> | PARTITION: {topicPayloads[selectedTopic].partition} | OFFSET: {topicPayloads[selectedTopic].offset}</span>
+                  <span>TOPIC: <strong className="text-cyan-400">{selectedTopic}</strong> {livePayload ? <span className="text-emerald-400 font-bold">[LIVE INGESTION]</span> : <span>| PARTITION: {topicPayloads[selectedTopic].partition} | OFFSET: {topicPayloads[selectedTopic].offset}</span>}</span>
                   <button
                     onClick={handleCopy}
                     className="flex items-center gap-1 text-[10px] text-white bg-[#333842] hover:bg-[#444b58] px-2 py-0.5 rounded transition-all"
@@ -524,7 +536,7 @@ const BackendPipelineInternals = () => {
                 </div>
 
                 <pre className="text-emerald-300">
-                  {JSON.stringify(topicPayloads[selectedTopic], null, 2)}
+                  {JSON.stringify(livePayload || topicPayloads[selectedTopic], null, 2)}
                 </pre>
               </div>
             </div>

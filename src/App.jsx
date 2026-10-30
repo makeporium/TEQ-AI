@@ -8,13 +8,20 @@ import DataPipelineFlow from './components/DataPipelineFlow';
 import BackendPipelineInternals from './components/BackendPipelineInternals';
 import IntersectionSimulation from './components/IntersectionSimulation';
 import { generateIncident, generateAmbulance } from './services/mockEngine';
+import { useWebSocket } from './hooks/useWebSocket';
+import { apiService } from './services/apiService';
 
 function App() {
   const [activeTab, setActiveTab] = useState('live'); // 'live', 'pipeline', 'intersection'
   const [currentTime, setCurrentTime] = useState(new Date().toLocaleTimeString());
   const [incidents, setIncidents] = useState([]);
   const [ambulances, setAmbulances] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [streamMetrics, setStreamMetrics] = useState(null);
   const [feedbackNotice, setFeedbackNotice] = useState(null);
+
+  // Connect to live real-time WebSocket backend
+  const { lastMessage, status: wsStatus } = useWebSocket();
 
   const showNotification = (msg) => {
     setFeedbackNotice(msg);
@@ -29,7 +36,7 @@ function App() {
     return () => clearInterval(clock);
   }, []);
 
-  // Initialize Data
+  // Initialize initial fallback data
   useEffect(() => {
     const initialIncidents = [generateIncident(101), generateIncident(102)];
     const initialAmbulances = [
@@ -43,10 +50,29 @@ function App() {
     setAmbulances(initialAmbulances);
   }, []);
 
-  // Simulation tick loop
+  // Sync real-time updates from FastAPI WebSocket backend
   useEffect(() => {
+    if (!lastMessage) return;
+
+    if (lastMessage.ambulances && Array.isArray(lastMessage.ambulances)) {
+      setAmbulances(lastMessage.ambulances);
+    }
+    if (lastMessage.incidents && Array.isArray(lastMessage.incidents)) {
+      setIncidents(lastMessage.incidents);
+    }
+    if (lastMessage.events && Array.isArray(lastMessage.events)) {
+      setEvents(lastMessage.events);
+    }
+    if (lastMessage.metrics) {
+      setStreamMetrics(lastMessage.metrics);
+    }
+  }, [lastMessage]);
+
+  // Fallback simulation loop (ONLY runs if backend is disconnected)
+  useEffect(() => {
+    if (wsStatus === 'connected') return;
+
     const timer = setInterval(() => {
-      // Periodic ambulance position adjustments along real coordinates
       setAmbulances(prev => prev.map(amb => {
         if (amb.status === 'Patrolling') {
           return {
@@ -73,31 +99,50 @@ function App() {
     }, 3000);
 
     return () => clearInterval(timer);
-  }, []);
+  }, [wsStatus]);
+
+  const [selectedIncidentId, setSelectedIncidentId] = useState(null);
+
+  // Derive the active target incident (or default to latest)
+  const selectedIncident = incidents.find(i => i.id === selectedIncidentId) || incidents[0] || null;
 
   // Handlers for Command Center actions
-  const handleDispatch = () => {
+  const handleDispatch = async (ambulanceId, targetIncident) => {
+    const inc = targetIncident || selectedIncident || incidents[0];
+    const ambId = ambulanceId || 'AMB-01';
+
+    if (wsStatus === 'connected' && inc) {
+      showNotification(`CALCULATING DIJKSTRA ROUTE: Querying OSM graph for ${ambId} ➔ ${inc.road || inc.id}...`);
+      const res = await apiService.dispatchAmbulance(ambId, inc.id, inc.lat, inc.lng);
+      if (res && res.data) {
+        showNotification(`EMERGENCY ACTION: Unit ${ambId} dispatched to ${inc.road} via Dijkstra route (${res.data.eta_minutes} min, ${res.data.distance_meters}m).`);
+        return;
+      }
+    }
+
+    // Fallback if backend offline
     setAmbulances(prev => prev.map(a => {
-      if (a.id === 'AMB-03') {
+      if (a.id === ambId) {
         return {
           ...a,
           status: 'Dispatched',
           eta: '3.8 min',
-          targetIncident: { lat: 28.5720, lng: 77.2120 }
+          targetIncident: inc ? { lat: inc.lat, lng: inc.lng } : { lat: 28.5720, lng: 77.2120 }
         };
       }
       return a;
     }));
 
-    showNotification('EMERGENCY ACTION: Unit AMB-03 dispatched to Ring Road accident via AIIMS flyover.');
+    showNotification(`EMERGENCY ACTION: Unit ${ambId} dispatched to ${inc?.road || 'Central Delhi'} accident.`);
   };
 
   const handleDivert = () => {
-    showNotification('AI INSIGHT: Traffic diversion recommendation broadcast to civilian navigation apps.');
+    showNotification(`AI INSIGHT: Traffic diversion recommendation broadcast to civilian navigation apps around ${selectedIncident?.road || 'Delhi Central'}.`);
   };
 
-  const handleNotifyHospitals = () => {
-    showNotification('HOSPITAL LINK: AIIMS Trauma Centre notified. Emergency bay prepared.');
+  const handleNotifyHospitals = (hospitalName, targetIncident) => {
+    const inc = targetIncident || selectedIncident || incidents[0];
+    showNotification(`HOSPITAL LINK: ${hospitalName || 'AIIMS Trauma Centre'} alerted. Emergency Bay reserved for ${inc?.id || 'incident'}.`);
   };
 
   return (
@@ -106,7 +151,8 @@ function App() {
       <Header 
         activeTab={activeTab} 
         setActiveTab={setActiveTab} 
-        currentTime={currentTime} 
+        currentTime={currentTime}
+        backendStatus={wsStatus}
       />
 
       {/* Floating Action Toast Notification */}
@@ -125,7 +171,7 @@ function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1">
               {/* 01 LIVE EVENT LOG */}
               <div className="lg:col-span-3 min-h-[440px] flex flex-col">
-                <LiveEventLog />
+                <LiveEventLog events={events} />
               </div>
 
               {/* 02 CITY OPERATIONS MAP & TRAFFIC PREDICTION */}
@@ -133,12 +179,18 @@ function App() {
                 <CityOperationsMap 
                   ambulances={ambulances} 
                   incidents={incidents}
+                  selectedIncidentId={selectedIncident?.id}
+                  onSelectIncident={setSelectedIncidentId}
                 />
               </div>
 
               {/* 03 INCIDENT RESPONSE */}
               <div className="lg:col-span-3 min-h-[440px] flex flex-col">
                 <IncidentResponsePanel 
+                  selectedIncident={selectedIncident}
+                  incidents={incidents}
+                  ambulances={ambulances}
+                  onSelectIncident={setSelectedIncidentId}
                   onDispatch={handleDispatch}
                   onDivert={handleDivert}
                   onNotifyHospitals={handleNotifyHospitals}
@@ -149,7 +201,7 @@ function App() {
             {/* Bottom Row: Section 04 (City Pulse) and Section 05 (Data Pipeline) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
               <div className="lg:col-span-7">
-                <CityPulseStreams />
+                <CityPulseStreams streamMetrics={streamMetrics} />
               </div>
               <div className="lg:col-span-5">
                 <DataPipelineFlow onOpenPipelineDetails={() => setActiveTab('pipeline')} />

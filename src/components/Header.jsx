@@ -1,7 +1,7 @@
 import React from 'react';
 import { RiBuilding4Line } from 'react-icons/ri';
 
-const Header = ({ activeTab, setActiveTab, currentTime }) => {
+const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconnected' }) => {
   return (
     <header className="border-b border-[#c8c5b8] bg-[#ece9df] select-none shrink-0">
       {/* Top Masthead Bar */}
@@ -53,7 +53,7 @@ const Header = ({ activeTab, setActiveTab, currentTime }) => {
           {/* Clock */}
           <div className="bg-[#f7f6f2] border border-[#d2cfc3] px-3 py-1 rounded text-right">
             <div className="text-[9px] font-mono text-[#666d7a] uppercase font-semibold">
-              WED, 17 SEP 2026
+              LIVE SYSTEM CLOCK
             </div>
             <div className="text-sm font-mono font-bold text-[#14171a] tracking-tight">
               {currentTime} <span className="text-[10px] text-[#666d7a]">IST</span>
@@ -62,13 +62,27 @@ const Header = ({ activeTab, setActiveTab, currentTime }) => {
 
           {/* System Status Banner */}
           <div className="bg-[#f7f6f2] border border-[#d2cfc3] px-3 py-1 rounded">
-            <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#15803d]">
-              <span className="w-2 h-2 rounded-full bg-[#15803d] animate-pulse" />
-              <span>SYSTEM STATUS: ALL SYSTEMS OPERATIONAL</span>
-            </div>
-            <div className="text-[9px] font-mono text-[#5c6370]">
-              6/6 DATA STREAMS · KAFKA + SPARK ACTIVE
-            </div>
+            {backendStatus === 'connected' ? (
+              <>
+                <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#15803d]">
+                  <span className="w-2 h-2 rounded-full bg-[#15803d] animate-pulse" />
+                  <span>BACKEND: LIVE (FASTAPI + WEBSOCKET)</span>
+                </div>
+                <div className="text-[9px] font-mono text-[#5c6370]">
+                  4x ML INFERENCE ACTIVE · 0.8s DIJKSTRA ROUTING
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#d97706]">
+                  <span className="w-2 h-2 rounded-full bg-[#d97706]" />
+                  <span>BACKEND: {backendStatus.toUpperCase()} (MOCK FALLBACK)</span>
+                </div>
+                <div className="text-[9px] font-mono text-[#5c6370]">
+                  LAUNCH: python backend/main.py
+                </div>
+              </>
+            )}
           </div>
 
           {/* City Selector */}

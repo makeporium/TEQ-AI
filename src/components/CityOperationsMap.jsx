@@ -12,17 +12,19 @@ L.Icon.Default.mergeOptions({
 });
 
 // Custom Clean Markers
-const createIncidentIcon = (_isMajor = false) => {
+const createIncidentIcon = (_isMajor = false, isSelected = false) => {
+  const color = isSelected ? '#0284c7' : '#c92a2a';
+  const pulseColor = isSelected ? 'rgba(2, 132, 199, 0.45)' : 'rgba(201, 42, 42, 0.25)';
   return new L.DivIcon({
     className: 'custom-map-pin',
     html: `
-      <div style="position:relative; width:26px; height:26px; display:flex; align-items:center; justify-content:center;">
-        <div style="position:absolute; width:100%; height:100%; border-radius:50%; background:rgba(201, 42, 42, 0.25); animation: soft-pulse 1.8s infinite;"></div>
-        <div style="width:14px; height:14px; background:#c92a2a; border:2px solid #ffffff; border-radius:50%; box-shadow:0 1px 4px rgba(0,0,0,0.3); z-index:2;"></div>
+      <div style="position:relative; width:${isSelected ? '32px' : '26px'}; height:${isSelected ? '32px' : '26px'}; display:flex; align-items:center; justify-content:center;">
+        <div style="position:absolute; width:100%; height:100%; border-radius:50%; background:${pulseColor}; animation: soft-pulse 1.5s infinite;"></div>
+        <div style="width:${isSelected ? '18px' : '14px'}; height:${isSelected ? '18px' : '14px'}; background:${color}; border:2px solid #ffffff; border-radius:50%; box-shadow:0 1px 5px rgba(0,0,0,0.4); z-index:2; display:flex; align-items:center; justify-content:center; color:#ffffff; font-size:10px; font-weight:bold;">${isSelected ? '★' : ''}</div>
       </div>
     `,
-    iconSize: [26, 26],
-    iconAnchor: [13, 13]
+    iconSize: isSelected ? [32, 32] : [26, 26],
+    iconAnchor: isSelected ? [16, 16] : [13, 13]
   });
 };
 
@@ -55,7 +57,12 @@ const createHospitalIcon = (name) => {
   });
 };
 
-const CityOperationsMap = ({ ambulances: _ambulances = [], incidents: _incidents = [] }) => {
+const CityOperationsMap = ({ 
+  ambulances = [], 
+  incidents = [], 
+  selectedIncidentId = null, 
+  onSelectIncident = null 
+}) => {
   const [layers, setLayers] = useState({
     incidents: true,
     fleet: true,
@@ -173,48 +180,95 @@ const CityOperationsMap = ({ ambulances: _ambulances = [], incidents: _incidents
           <Marker position={[28.5672, 77.2100]} icon={createHospitalIcon('AIIMS')} />
           <Marker position={[28.6300, 77.2250]} icon={createHospitalIcon('RML')} />
 
-          {/* Main Major Incident (Ring Road Near AIIMS) */}
-          {layers.incidents && (
-            <>
-              <Marker position={[28.5720, 77.2120]} icon={createIncidentIcon(true)}>
-                <Popup>
-                  <div className="font-mono text-xs">
-                    <strong className="text-[#c92a2a]">MAJOR ACCIDENT</strong><br/>
-                    Ring Road Near AIIMS Flyover<br/>
-                    3 vehicles involved · 4-6 injuries est.
-                  </div>
-                </Popup>
-              </Marker>
-              <CircleMarker 
-                center={[28.5720, 77.2120]} 
-                radius={36} 
-                pathOptions={{ color: '#c92a2a', fillColor: '#c92a2a', fillOpacity: 0.15, weight: 1.5, dashArray: '4, 4' }} 
-              />
-              <CircleMarker 
-                center={[28.5720, 77.2120]} 
-                radius={64} 
-                pathOptions={{ color: '#c92a2a', fillColor: '#c92a2a', fillOpacity: 0.08, weight: 1, dashArray: '2, 4' }} 
-              />
+          {/* Dynamic Real-Time Incidents */}
+          {layers.incidents && incidents.map((inc) => {
+            const isSelected = inc.id === selectedIncidentId;
+            return (
+              <React.Fragment key={inc.id}>
+                <Marker 
+                  position={[inc.lat, inc.lng]} 
+                  icon={createIncidentIcon(inc.severity >= 3, isSelected)}
+                  eventHandlers={{
+                    click: () => onSelectIncident && onSelectIncident(inc.id)
+                  }}
+                >
+                  <Popup>
+                    <div className="font-mono text-xs max-w-[220px]">
+                      <div className="flex items-center justify-between mb-0.5">
+                        <strong className="text-[#c92a2a] uppercase">{inc.type}: {inc.id}</strong>
+                        {isSelected && <span className="bg-[#0284c7] text-white text-[9px] px-1.5 py-0.2 rounded font-bold">ACTIVE TARGET</span>}
+                      </div>
+                      <span className="text-[10px] text-[#5c6370]">Severity: <strong>{inc.severity_label || inc.severity}</strong></span><br/>
+                      {inc.road && <div className="font-bold text-[#14171a] mt-0.5">{inc.road}</div>}
+                      <div className="text-[11px] text-[#333] mt-1">{inc.description}</div>
+                      {inc.ml_metadata && (
+                        <div className="mt-1.5 p-1.5 bg-[#f4f3ee] border border-[#d6d3c7] rounded text-[10px] space-y-0.5">
+                          <div>RF Anomaly: <strong>{inc.ml_metadata.rf_confidence}%</strong></div>
+                          <div>XGBoost Urgency: <strong>{inc.ml_metadata.xgb_severity}</strong></div>
+                          <div>LSTM 15m Speed: <strong>{inc.ml_metadata.predicted_speed_15m} km/h</strong></div>
+                        </div>
+                      )}
+                      <button 
+                        onClick={() => onSelectIncident && onSelectIncident(inc.id)}
+                        className={`mt-2 w-full py-1 text-[10px] font-bold rounded transition-all ${
+                          isSelected ? 'bg-[#0284c7] text-white' : 'bg-[#14171a] text-white hover:bg-[#333]'
+                        }`}
+                      >
+                        {isSelected ? '✓ SELECTED FOR DISPATCH' : 'SELECT FOR DISPATCH'}
+                      </button>
+                    </div>
+                  </Popup>
+                </Marker>
+                {isSelected && (
+                  <CircleMarker 
+                    center={[inc.lat, inc.lng]} 
+                    radius={42} 
+                    pathOptions={{ color: '#0284c7', fillColor: '#0284c7', fillOpacity: 0.25, weight: 2 }} 
+                  />
+                )}
+                {inc.severity >= 3 && !isSelected && (
+                  <CircleMarker 
+                    center={[inc.lat, inc.lng]} 
+                    radius={36} 
+                    pathOptions={{ color: '#c92a2a', fillColor: '#c92a2a', fillOpacity: 0.16, weight: 1.5, dashArray: '4, 4' }} 
+                  />
+                )}
+              </React.Fragment>
+            );
+          })}
 
-              {/* Other Incidents */}
-              <Marker position={[28.6250, 77.2200]} icon={createIncidentIcon(false)} />
-              <Marker position={[28.6500, 77.1600]} icon={createIncidentIcon(false)} />
-            </>
-          )}
+          {/* Dynamic Real-Time Ambulance Fleet */}
+          {layers.fleet && ambulances.map((amb) => (
+            <Marker 
+              key={amb.id}
+              position={[amb.lat, amb.lng]} 
+              icon={createAmbulanceIcon(amb.id, amb.eta, amb.status === 'Dispatched')}
+            >
+              <Popup>
+                <div className="font-mono text-xs">
+                  <strong className="text-[#0284c7]">{amb.id}</strong> ({amb.status})<br/>
+                  Road: {amb.currentRoad || 'En Route'}<br/>
+                  ETA: <strong>{amb.eta}</strong>
+                </div>
+              </Popup>
+            </Marker>
+          ))}
 
-          {/* Ambulances */}
-          {layers.fleet && (
-            <>
-              <Marker position={[28.5850, 77.2180]} icon={createAmbulanceIcon('AMB-3', '4.2 min', true)} />
-              <Marker position={[28.6250, 77.1950]} icon={createAmbulanceIcon('AMB-1', 'Available')} />
-              <Marker position={[28.5950, 77.2800]} icon={createAmbulanceIcon('AMB-2', '6 min')} />
-              <Marker position={[28.5800, 77.0600]} icon={createAmbulanceIcon('AMB-4', 'Patrol')} />
-              <Marker position={[28.5200, 77.2100]} icon={createAmbulanceIcon('AMB-5', 'Patrol')} />
-            </>
-          )}
+          {/* Dynamic Dijkstra Shortest Path Polylines for Dispatched Ambulances */}
+          {layers.fleet && ambulances.filter(a => a.status === 'Dispatched' && a.route_coords && a.route_coords.length > 1).map((amb) => (
+            <Polyline
+              key={`route-${amb.id}`}
+              positions={amb.route_coords}
+              pathOptions={{
+                color: '#0284c7',
+                weight: 4.5,
+                opacity: 0.95
+              }}
+            />
+          ))}
 
-          {/* Blue Ambulance Route to AIIMS & Incident */}
-          {layers.fleet && (
+          {/* Fallback polyline if static demo */}
+          {layers.fleet && (!ambulances.some(a => a.status === 'Dispatched' && a.route_coords && a.route_coords.length > 1)) && (
             <Polyline
               positions={[
                 [28.5850, 77.2180],

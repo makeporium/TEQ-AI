@@ -1,0 +1,707 @@
+{
+  "_meta": {
+    "file": "project_architecture_audit_and_plan.json",
+    "project": "CityPulse / TEQ (That Escalated Quickly)",
+    "audit_date": "2026-10-30",
+    "audited_by": "Antigravity AI",
+    "purpose": "Deep analysis of what is REALLY built vs what is mock/fake vs what is fully missing. Followed by a step-by-step integration plan to make the system real.",
+    "how_to_read": "Read sections in order: 1=what_exists, 2=what_is_fake, 3=what_is_completely_missing, 4=data_flow_truth, 5=integration_plan"
+  },
+
+  "1_what_actually_exists": {
+    "summary": "The project currently has a FRONTEND-ONLY prototype. There is NO real backend, NO Kafka, NO Spark, NO Python, NO trained ML models, NO database. Everything the user sees in the browser is JavaScript generating fake numbers.",
+    "frontend_files": {
+      "src/App.jsx": {
+        "status": "REAL - core app shell",
+        "does": "Manages tab switching (live / pipeline / intersection), runs a fake simulation timer every 3 seconds, holds fake incident and ambulance state in React useState.",
+        "problem": "All data it uses comes from mockEngine.js, NOT from any server."
+      },
+      "src/services/mockEngine.js": {
+        "status": "FAKE - this is the lie factory",
+        "does": "Two functions: generateIncident() makes up random accidents with hardcoded Delhi coordinates. generateAmbulance() makes up 5 fake ambulances.",
+        "problem": "This is the core of the deception. It replaces Kafka, Spark, and all 4 ML models with Math.random()."
+      },
+      "src/components/LiveEventLog.jsx": {
+        "status": "FAKE - hardcoded data",
+        "does": "Shows a list of events. BUT the list (defaultEvents) is HARDCODED in the file itself with times like 19:46, 19:45 etc. It never changes unless you edit the code.",
+        "problem": "This should receive a stream of events from a WebSocket connected to FastAPI. Currently it accepts an 'events' prop but App.jsx never passes real events to it.",
+        "line_of_lie": "Line 32: const allEvents = events && events.length > 0 ? events : defaultEvents - App.jsx never passes events, so defaultEvents is ALWAYS shown."
+      },
+      "src/components/CityOperationsMap.jsx": {
+        "status": "PARTIALLY REAL - map is real, data is fake",
+        "does": "Uses react-leaflet to show a real Delhi OpenStreetMap tile layer. Receives ambulances and incidents as props and plots them as markers.",
+        "problem": "The ambulance and incident objects it receives come from mockEngine.js (fake). The map itself renders real OSM tiles but the dots on it are fake."
+      },
+      "src/components/IncidentResponsePanel.jsx": {
+        "status": "FAKE - buttons do nothing real",
+        "does": "Shows 3 buttons: Dispatch Ambulance, Divert Traffic, Notify Hospitals. Each button calls a handler in App.jsx.",
+        "problem": "The handlers just show a toast notification with a hardcoded string. No API call is ever made. No backend receives these commands."
+      },
+      "src/components/CityPulseStreams.jsx": {
+        "status": "FAKE - animated bars, static numbers",
+        "does": "Shows 6 stream cards (CCTV, GPS, Weather, Road Sensors, Audio, Accident Stream) each with an animated waveform.",
+        "problem": "The numbers (1,240 frames/s, 428 sensors, etc.) are HARDCODED strings in the JSX. The waveform animation is pure CSS (animate-wave classes). No real data."
+      },
+      "src/components/DataPipelineFlow.jsx": {
+        "status": "FAKE - visual diagram only",
+        "does": "Shows a visual flow diagram of the pipeline stages.",
+        "problem": "It is a static SVG/JSX diagram. No component in it is connected to anything real."
+      },
+      "src/components/BackendPipelineInternals.jsx": {
+        "status": "FAKE - showcase only, no real backend",
+        "does": "Shows 5 sub-tabs: Kafka broker matrix, Spark pipeline, 4 ML models table, Dijkstra routing explanation, Live Kafka Payload Inspector.",
+        "problem": "ALL numbers are hardcoded constants in the JSX file. The 'Live Kafka Payload Inspector' shows static JSON objects that never change. No connection to any Kafka broker exists. Line 17: topicPayloads is a hardcoded JS object."
+      },
+      "src/components/IntersectionSimulation.jsx": {
+        "status": "FAKE - canvas/CSS animation only",
+        "does": "Draws an animated intersection with moving car-like elements.",
+        "problem": "Pure CSS/canvas animation. Not connected to any real traffic data."
+      }
+    },
+    "infrastructure_files": {
+      "package.json": {
+        "status": "REAL",
+        "dependencies_present": ["react 19", "react-dom 19", "leaflet", "react-leaflet", "react-icons", "recharts", "tailwindcss v4", "vite"],
+        "dependencies_missing": ["socket.io-client or native WebSocket wrapper", "axios or fetch wrapper", "any state manager like zustand for ws data"]
+      },
+      "vite.config.js": {
+        "status": "REAL - basic vite config, no proxy set up for backend"
+      },
+      "index.html": {
+        "status": "REAL"
+      }
+    },
+    "backend_folder": {
+      "status": "DOES NOT EXIST",
+      "detail": "There is no backend/ directory anywhere in the project. No Python files, no FastAPI, no Kafka config, no Docker, no requirements.txt. Zero."
+    },
+    "data_folder": {
+      "status": "PARTIALLY EXISTS",
+      "detail": "There is an 'All datasets' folder. Based on previous conversation it contains the US Accidents CSV (~3 GB) and some traffic videos. No processed/cleaned data, no trained model .pkl or .pt files exist."
+    },
+    "ml_models": {
+      "status": "DO NOT EXIST",
+      "detail": "No Random Forest .pkl, no XGBoost .pkl, no LSTM .pt checkpoint, no TF-IDF vectorizer + Logistic Regression .pkl exists anywhere."
+    }
+  },
+
+  "2_what_is_fake_and_why_it_matters": {
+    "summary": "This section maps every fake thing to what it SHOULD be doing in the real system.",
+    "fake_items": [
+      {
+        "fake_component": "mockEngine.js -> generateIncident()",
+        "what_it_pretends_to_be": "The output of the entire ML pipeline (Kafka + Spark + Random Forest + XGBoost)",
+        "what_it_should_really_be": "A FastAPI WebSocket endpoint /ws/telemetry broadcasting JSON objects that were produced by Spark Structured Streaming after running Random Forest (incident=yes/no) and XGBoost (severity 1-4) on the fused feature vector.",
+        "mock_code": "severity = severities[Math.floor(Math.random() * severities.length)]",
+        "real_code_should_be": "severity = xgboost_model.predict([rain, visibility, speed_drop, hour, vehicle_count])[0]"
+      },
+      {
+        "fake_component": "App.jsx -> setInterval timer (3 seconds) moving ambulances",
+        "what_it_pretends_to_be": "Real GPS tracking of ambulances updating from a live Kafka topic 'gps-events'",
+        "what_it_should_really_be": "A WebSocket message from FastAPI pushing the latest ambulance GPS coordinate received from the gps-events Kafka topic consumer.",
+        "mock_code": "lat: amb.lat + (Math.random() - 0.5) * 0.001",
+        "real_code_should_be": "useEffect WebSocket listener: ws.onmessage = (e) => { const data = JSON.parse(e.data); setAmbulances(data.ambulances); }"
+      },
+      {
+        "fake_component": "LiveEventLog.jsx -> defaultEvents hardcoded array",
+        "what_it_pretends_to_be": "A real-time stream of events from the entire backend decision engine",
+        "what_it_should_really_be": "Events pushed over WebSocket whenever: RF model says incident=yes, XGBoost says critical, LSTM predicts congestion, NLP flags emergency text.",
+        "mock_code": "{ id: 'EVT-11', time: '19:45', type: 'INCIDENTS', title: 'Major accident detected' }",
+        "real_code_should_be": "{ id: uuid, time: datetime.now(), type: 'INCIDENTS', title: f'Incident {severity} at {lat},{lng}', source: 'xgboost_model_v1' }"
+      },
+      {
+        "fake_component": "BackendPipelineInternals.jsx -> topicPayloads object",
+        "what_it_pretends_to_be": "A live Kafka consumer reading message payloads from a real Kafka broker",
+        "what_it_should_really_be": "A REST endpoint GET /api/kafka/latest-payload?topic=cctv-events that returns the most recent message from that Kafka partition, fetched by the FastAPI Kafka AdminClient.",
+        "mock_code": "offset: 1489201 (hardcoded number)",
+        "real_code_should_be": "offset: consumer.position(TopicPartition('cctv-events', 2))"
+      },
+      {
+        "fake_component": "CityPulseStreams.jsx -> hardcoded metric strings",
+        "what_it_pretends_to_be": "Live throughput metrics from each data stream",
+        "what_it_should_really_be": "GET /api/stream-metrics returning { cctv_fps: 1240, ambulances_active: 5, weather_temp: 26.4, sensors_count: 428 } polled every 10 seconds",
+        "mock_code": "metric='1,240 frames/s'",
+        "real_code_should_be": "metric={streamMetrics.cctv_fps + ' frames/s'}"
+      },
+      {
+        "fake_component": "handleDispatch / handleDivert / handleNotifyHospitals in App.jsx",
+        "what_it_pretends_to_be": "Sending commands to the real-world emergency dispatch system",
+        "what_it_should_really_be": "POST /api/dispatch with body {ambulance_id, incident_id} which triggers Dijkstra routing on the OSMnx graph and pushes updated route back over WebSocket",
+        "mock_code": "showNotification('EMERGENCY ACTION: Unit AMB-03 dispatched...')",
+        "real_code_should_be": "await fetch('/api/dispatch', {method:'POST', body: JSON.stringify({amb:'AMB-03', incident:'INC-0101'})})"
+      }
+    ]
+  },
+
+  "3_what_is_completely_missing": {
+    "summary": "Everything below needs to be CREATED from scratch. Nothing here exists in the repo.",
+    "layer_1_data_preparation": {
+      "description": "Before any model can be trained, data must be cleaned and preprocessed.",
+      "missing_files": [
+        {
+          "file": "data/prepare_us_accidents.py",
+          "why_needed": "The raw US Accidents CSV is 3GB with 49 columns. This script reads it in chunks (pd.read_csv chunksize=50000), keeps only the 12 useful columns (Severity, Start_Lat, Start_Lng, Temperature, Humidity, Visibility, Weather_Condition, Wind_Speed, Sunrise_Sunset, Traffic_Signal, Junction, Start_Time), drops nulls, encodes categoricals, and saves a clean 200k-row sample as data/accidents_clean.parquet",
+          "output": "data/accidents_clean.parquet (~45 MB)",
+          "why_parquet": "Parquet is columnar and 10x faster to read than CSV for ML training"
+        },
+        {
+          "file": "data/generate_speed_sequences.py",
+          "why_needed": "The LSTM needs time-series data: sequences of (road_speed_t-4, t-3, t-2, t-1, t) -> speed_t+15. This script either uses the US Accidents timestamps to derive approximate speed sequences OR uses publicly available NYC/Delhi traffic speed datasets.",
+          "output": "data/speed_sequences.npy (numpy array shape [N, 5, 1] for lookback=5 timesteps)"
+        },
+        {
+          "file": "data/nlp_training_corpus.json",
+          "why_needed": "The NLP model (TF-IDF + Logistic Regression) needs labeled text examples. Each record: {text: 'three car pile up on ring road', label: 1 (incident) or 0 (not incident)}. Can be manually created or bootstrapped from the US Accidents 'Description' column if it exists.",
+          "output": "data/nlp_corpus.json (can start with 500 examples)"
+        }
+      ]
+    },
+    "layer_2_ml_training": {
+      "description": "Four Python training scripts, one per model.",
+      "missing_files": [
+        {
+          "file": "ml/train_random_forest.py",
+          "why_needed": "Trains Model 1. Reads accidents_clean.parquet. Creates binary label: original Severity >= 3 = incident (1), else noise (0). Trains sklearn RandomForestClassifier(n_estimators=200, max_depth=15, n_jobs=-1). Uses stratified 80/20 train-test split. Saves model.",
+          "output": "ml/models/random_forest_incident_v1.pkl",
+          "key_imports": ["pandas", "sklearn.ensemble.RandomForestClassifier", "sklearn.model_selection.train_test_split", "joblib"]
+        },
+        {
+          "file": "ml/train_xgboost.py",
+          "why_needed": "Trains Model 2. Reads same parquet. Keeps all 4 Severity labels (1,2,3,4). Trains xgboost.XGBClassifier(objective='multi:softmax', num_class=4, n_estimators=300). Saves model.",
+          "output": "ml/models/xgboost_severity_v1.pkl",
+          "key_imports": ["pandas", "xgboost", "sklearn.model_selection", "joblib"]
+        },
+        {
+          "file": "ml/train_lstm.py",
+          "why_needed": "Trains Model 3 (PyTorch LSTM). Reads speed_sequences.npy. Defines LSTMForecaster(input_size=1, hidden_size=64, num_layers=2, output_size=1). Trains for 30 epochs with Adam optimizer. Saves checkpoint.",
+          "output": "ml/models/lstm_traffic_v1.pt",
+          "key_imports": ["torch", "torch.nn", "numpy"]
+        },
+        {
+          "file": "ml/train_nlp.py",
+          "why_needed": "Trains Model 4. Reads nlp_corpus.json. Uses TfidfVectorizer(max_features=5000, ngram_range=(1,2)) + LogisticRegression. Saves both the vectorizer and classifier as separate pkl files (MUST save vectorizer or live inference breaks).",
+          "output": "ml/models/tfidf_vectorizer_v1.pkl AND ml/models/nlp_logreg_v1.pkl"
+        }
+      ]
+    },
+    "layer_3_backend_api": {
+      "description": "A FastAPI Python server that serves as the bridge between all backend systems and the React frontend.",
+      "missing_files": [
+        {
+          "file": "backend/main.py",
+          "why_needed": "Entry point for the FastAPI application. Sets up CORS (allow React at localhost:5173), mounts routers, starts the Kafka consumer background task on app startup using asyncio.",
+          "key_code_outline": [
+            "app = FastAPI()",
+            "app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:5173'])",
+            "app.include_router(incidents_router)",
+            "app.include_router(dispatch_router)",
+            "app.include_router(metrics_router)",
+            "@app.on_event('startup') async def startup(): asyncio.create_task(kafka_consumer_loop())",
+            "uvicorn.run(app, host='0.0.0.0', port=8000)"
+          ]
+        },
+        {
+          "file": "backend/websocket_manager.py",
+          "why_needed": "Manages the pool of connected WebSocket clients. When a new event arrives from Kafka->Spark->ML, this class broadcasts it to ALL connected browser tabs simultaneously. Without this, only one client would receive events.",
+          "key_class": "class ConnectionManager: active_connections: List[WebSocket]; async def broadcast(data: dict)"
+        },
+        {
+          "file": "backend/kafka_consumer.py",
+          "why_needed": "The real-time ingestion brain. Uses confluent-kafka or kafka-python to subscribe to all 6 topics (cctv-events, gps-events, weather-events, audio-events, sensor-events, accident-events). On each message, parses the JSON/Avro payload and puts it in an asyncio Queue for the ML inference pipeline to process.",
+          "key_imports": ["confluent_kafka.Consumer", "asyncio"],
+          "important_note": "For development without real Kafka, this file can SIMULATE messages by generating fake JSON at realistic rates, but the ML models still run on them - making it real inference on fake sensor data, which is far better than the current pure JS mock."
+        },
+        {
+          "file": "backend/ml_inference.py",
+          "why_needed": "Loads all 4 trained model pkl/pt files at startup (ONCE, not per request - this is critical for latency). Exposes 4 functions: predict_incident(features), predict_severity(features), predict_speed(sequence), classify_text(text). Called by the event processing pipeline.",
+          "startup_loading": "model_rf = joblib.load('ml/models/random_forest_incident_v1.pkl') - MUST be done at module load time"
+        },
+        {
+          "file": "backend/routers/incidents.py",
+          "why_needed": "REST endpoint GET /api/incidents returns the last 20 confirmed incidents from the in-memory incidents list (populated by the Kafka consumer + ML pipeline). Also has WebSocket endpoint ws://localhost:8000/ws/telemetry that pushes real-time incident updates to the frontend."
+        },
+        {
+          "file": "backend/routers/dispatch.py",
+          "why_needed": "REST endpoint POST /api/dispatch receives {ambulance_id, incident_lat, incident_lng} from the frontend when user clicks 'Dispatch'. Runs Dijkstra on the OSMnx graph to compute optimal route. Returns {route_polyline, eta_seconds, ambulance_id}. This data is then pushed over WebSocket to update the map."
+        },
+        {
+          "file": "backend/routers/metrics.py",
+          "why_needed": "REST endpoint GET /api/stream-metrics returns live throughput stats for all 6 streams. In production these come from Kafka AdminClient lag metrics. In dev, they can be computed from the consumer's message counter."
+        },
+        {
+          "file": "backend/graph_router.py",
+          "why_needed": "Downloads Delhi road network using osmnx.graph_from_place('Delhi, India') ONCE and caches it. Exposes dijkstra_route(orig_lat, orig_lng, dest_lat, dest_lng) which calls networkx.shortest_path with dynamic edge weights. This is what makes the ambulance routing REAL.",
+          "key_imports": ["osmnx", "networkx"],
+          "performance_note": "Graph download takes 2-3 minutes once. After that, Dijkstra on 48k nodes takes ~0.8 seconds."
+        },
+        {
+          "file": "backend/requirements.txt",
+          "contents": [
+            "fastapi==0.111.0",
+            "uvicorn[standard]==0.29.0",
+            "websockets==12.0",
+            "confluent-kafka==2.4.0",
+            "kafka-python==2.0.2",
+            "pandas==2.2.2",
+            "scikit-learn==1.4.2",
+            "xgboost==2.0.3",
+            "torch==2.3.0",
+            "osmnx==1.9.3",
+            "networkx==3.3",
+            "joblib==1.4.2",
+            "numpy==1.26.4",
+            "python-dotenv==1.0.1"
+          ]
+        }
+      ]
+    },
+    "layer_4_frontend_integration": {
+      "description": "Changes needed in the existing React frontend to connect it to the real backend.",
+      "files_to_create": [
+        {
+          "file": "src/services/apiService.js",
+          "why_needed": "Replaces mockEngine.js as the data layer. Contains: fetchIncidents() -> GET /api/incidents, dispatchAmbulance(ambId, incidentId) -> POST /api/dispatch, fetchStreamMetrics() -> GET /api/stream-metrics",
+          "replaces": "src/services/mockEngine.js (do NOT delete mockEngine.js yet - keep as fallback)"
+        },
+        {
+          "file": "src/hooks/useWebSocket.js",
+          "why_needed": "A reusable React custom hook that manages the WebSocket connection to ws://localhost:8000/ws/telemetry. Handles: auto-reconnect on disconnect (with exponential backoff), JSON parsing, and returns the latest message as state. Multiple components can import this one hook.",
+          "key_code": "const ws = useRef(null); useEffect(() => { ws.current = new WebSocket('ws://localhost:8000/ws/telemetry'); ws.current.onmessage = (e) => setLastMessage(JSON.parse(e.data)); return () => ws.current.close(); }, []);"
+        }
+      ],
+      "files_to_modify": [
+        {
+          "file": "src/App.jsx",
+          "changes": [
+            "REMOVE: import { generateIncident, generateAmbulance } from './services/mockEngine'",
+            "ADD: import { useWebSocket } from './hooks/useWebSocket'",
+            "ADD: const { lastMessage } = useWebSocket('ws://localhost:8000/ws/telemetry')",
+            "REPLACE: The useState + setInterval simulation block with useEffect that listens to lastMessage and updates incidents/ambulances from real WebSocket data",
+            "REPLACE: handleDispatch to call apiService.dispatchAmbulance() and await the real route response",
+            "ADD: A connection status indicator (green dot = backend live, red = using mock fallback)"
+          ]
+        },
+        {
+          "file": "src/components/LiveEventLog.jsx",
+          "changes": [
+            "REMOVE: The hardcoded defaultEvents array",
+            "CHANGE: Accept events prop from App.jsx (which now gets real events from WebSocket)",
+            "ADD: If events is empty and WebSocket not connected, show a loading spinner instead of fake data"
+          ]
+        },
+        {
+          "file": "src/components/CityPulseStreams.jsx",
+          "changes": [
+            "ADD: Accept streamMetrics prop from App.jsx",
+            "REPLACE: Hardcoded metric strings with dynamic values from streamMetrics object",
+            "ADD: useEffect in App.jsx polling GET /api/stream-metrics every 10 seconds"
+          ]
+        },
+        {
+          "file": "src/components/BackendPipelineInternals.jsx",
+          "changes": [
+            "REPLACE: topicPayloads hardcoded object with useState + useEffect that fetches GET /api/kafka/latest-payload?topic=<selectedTopic>",
+            "ADD: A 'Refresh' button that re-fetches the payload",
+            "ADD: Show real offset numbers from Kafka AdminClient"
+          ]
+        },
+        {
+          "file": "src/components/CityOperationsMap.jsx",
+          "changes": [
+            "CHANGE: The route polyline for dispatched ambulances should now show the REAL Dijkstra route returned by POST /api/dispatch as a React-Leaflet Polyline component",
+            "ADD: Popup on incident marker showing ML confidence scores (rf_confidence, severity_label)"
+          ]
+        }
+      ]
+    },
+    "layer_5_infrastructure": {
+      "description": "Optional but needed to run Kafka and Spark for real.",
+      "missing_files": [
+        {
+          "file": "docker-compose.yml",
+          "why_needed": "Defines and starts all infrastructure services with one command: 'docker-compose up'. Includes: kafka (bitnami/kafka:latest with KRaft mode - no ZooKeeper needed for dev), and optionally spark-master + spark-worker.",
+          "note": "On 8GB RAM, run Kafka ONLY. Skip Spark in docker. Run Spark as local[*] directly in the Python backend process using pyspark."
+        },
+        {
+          "file": ".env",
+          "contents": [
+            "KAFKA_BOOTSTRAP_SERVERS=localhost:9092",
+            "FASTAPI_PORT=8000",
+            "OPENWEATHERMAP_API_KEY=your_key_here",
+            "OSMNX_CACHE_DIR=./graph_cache"
+          ]
+        }
+      ]
+    }
+  },
+
+  "4_data_flow_truth": {
+    "title": "How data flows in the REAL system vs the current FAKE system",
+    "current_fake_flow": [
+      "User opens browser",
+      "React renders with hardcoded fake data",
+      "setInterval fires every 3s, moves dots randomly on map",
+      "NOTHING else happens. No server. No model. No Kafka."
+    ],
+    "real_target_flow": [
+      "1. docker-compose up -> Kafka broker starts on port 9092",
+      "2. python backend/main.py -> FastAPI starts on port 8000",
+      "   - Loads all 4 ML models from disk (joblib/torch) into RAM",
+      "   - Downloads/loads OSMnx Delhi graph from cache",
+      "   - Starts kafka_consumer_loop() as background asyncio task",
+      "3. kafka_consumer_loop() polls Kafka topics every 500ms",
+      "   - For dev: also runs a simulator that generates synthetic sensor events",
+      "4. For each Kafka message received:",
+      "   a. Parse the JSON payload",
+      "   b. Build feature vector: [hour, rain_mm, speed_drop%, vehicle_count, siren_flag]",
+      "   c. Run Random Forest: is_incident = rf.predict([features])[0]  # 11ms",
+      "   d. If is_incident == 1: Run XGBoost: severity = xgb.predict([features])[0]  # 14ms",
+      "   e. Run LSTM: predicted_speed_15min = lstm(speed_sequence)  # 8ms",
+      "   f. Run NLP if text present: is_emergency = logreg.predict(tfidf.transform([text]))[0]  # 8ms",
+      "   g. Create event object: {id, type, severity, lat, lng, description, ml_metadata: {rf_confidence, xgb_severity, lstm_prediction}}",
+      "   h. Append to in-memory incidents list (keep last 100)",
+      "   i. Broadcast event to ALL connected WebSocket clients via ConnectionManager.broadcast()",
+      "5. React frontend (browser):",
+      "   - useWebSocket hook receives JSON over WebSocket",
+      "   - setIncidents(prev => [newEvent, ...prev].slice(0,20))",
+      "   - Map re-renders with new incident marker",
+      "   - LiveEventLog shows the new event at the top",
+      "6. User clicks 'Dispatch Ambulance':",
+      "   - POST /api/dispatch { incident_id, ambulance_id }",
+      "   - Backend runs Dijkstra on OSMnx graph",
+      "   - Returns { route_coords: [[lat,lng], ...], eta_seconds: 252 }",
+      "   - Map draws a blue polyline showing the REAL optimal route",
+      "   - AMB marker moves along that polyline over time (simulated from real route coords)"
+    ]
+  },
+
+  "5_implementation_plan": {
+    "title": "Step-by-step plan to go from current mock state to real working system",
+    "philosophy": "Build in phases. After each phase, the system is MORE real than before. Never break what already works.",
+    "estimated_total_time": "10-14 days of learning + coding (3-4 hours/day)",
+
+    "phase_A": {
+      "name": "Phase A: Data Preparation (Days 1-2)",
+      "goal": "Go from raw 3GB CSV to clean, model-ready data files",
+      "steps": [
+        {
+          "step": "A1",
+          "action": "Create data/prepare_us_accidents.py",
+          "what_to_learn_first": "pandas read_csv with chunksize, dropna, pd.get_dummies for categorical encoding, DataFrame.to_parquet",
+          "commands_to_run": "pip install pandas pyarrow | python data/prepare_us_accidents.py",
+          "success_condition": "File data/accidents_clean.parquet exists and is < 200MB"
+        },
+        {
+          "step": "A2",
+          "action": "Create data/generate_speed_sequences.py",
+          "what_to_learn_first": "NumPy array slicing, sliding window technique: for i in range(len(speeds)-lookback): X.append(speeds[i:i+lookback])",
+          "success_condition": "File data/speed_sequences.npy exists"
+        },
+        {
+          "step": "A3",
+          "action": "Manually create data/nlp_corpus.json with 200 labeled text examples",
+          "tip": "Use ChatGPT to generate synthetic emergency text messages. 100 emergency (label=1), 100 non-emergency (label=0).",
+          "success_condition": "File data/nlp_corpus.json has 200 records with text and label fields"
+        }
+      ]
+    },
+
+    "phase_B": {
+      "name": "Phase B: ML Model Training (Days 3-5)",
+      "goal": "Train all 4 models and save them as files that can be loaded later",
+      "prerequisite": "Phase A must be complete",
+      "steps": [
+        {
+          "step": "B1",
+          "action": "Create and run ml/train_random_forest.py",
+          "what_to_learn_first": "sklearn RandomForestClassifier, train_test_split, classification_report, joblib.dump",
+          "commands": "pip install scikit-learn joblib | python ml/train_random_forest.py",
+          "success_condition": "ml/models/random_forest_incident_v1.pkl exists. Training accuracy >= 80%",
+          "ram_warning": "n_jobs=-1 uses all CPU cores. On 8GB RAM, use n_estimators=100 not 200."
+        },
+        {
+          "step": "B2",
+          "action": "Create and run ml/train_xgboost.py",
+          "what_to_learn_first": "xgboost.XGBClassifier, multi:softmax objective, label encoding (Severity 1-4 -> 0-3)",
+          "commands": "pip install xgboost | python ml/train_xgboost.py",
+          "success_condition": "ml/models/xgboost_severity_v1.pkl exists."
+        },
+        {
+          "step": "B3",
+          "action": "Create and run ml/train_lstm.py",
+          "what_to_learn_first": "PyTorch nn.LSTM, DataLoader, MSELoss, optimizer.step(), torch.save",
+          "commands": "pip install torch | python ml/train_lstm.py",
+          "ram_warning": "Keep batch_size=32, epochs=20 on 8GB RAM. Do NOT enable CUDA unless you have a GPU.",
+          "success_condition": "ml/models/lstm_traffic_v1.pt exists. MSE < 0.1"
+        },
+        {
+          "step": "B4",
+          "action": "Create and run ml/train_nlp.py",
+          "what_to_learn_first": "TfidfVectorizer, LogisticRegression, Pipeline in sklearn",
+          "commands": "python ml/train_nlp.py (sklearn already installed)",
+          "success_condition": "ml/models/tfidf_vectorizer_v1.pkl AND ml/models/nlp_logreg_v1.pkl both exist."
+        }
+      ]
+    },
+
+    "phase_C": {
+      "name": "Phase C: Backend API (Days 6-8)",
+      "goal": "Build FastAPI backend that serves real ML predictions and accepts dispatch commands",
+      "prerequisite": "Phase B complete (model pkl/pt files exist)",
+      "note_on_kafka": "You do NOT need real Kafka to start. In Phase C, write a simulated event generator in Python that produces realistic fake JSON sensor events. The ML models will run on those fake events and produce REAL predictions. Kafka can be added in Phase D.",
+      "steps": [
+        {
+          "step": "C1",
+          "action": "Create backend/requirements.txt and install dependencies",
+          "commands": "cd backend | pip install -r requirements.txt"
+        },
+        {
+          "step": "C2",
+          "action": "Create backend/ml_inference.py - load all 4 models at module import time",
+          "what_to_learn_first": "joblib.load, torch.load, running predictions: model.predict([[feature1, feature2, ...]])",
+          "success_condition": "python -c 'from ml_inference import predict_incident; print(predict_incident([0.5,0.3,0.7,14,3]))' returns 0 or 1"
+        },
+        {
+          "step": "C3",
+          "action": "Create backend/websocket_manager.py (ConnectionManager class)",
+          "what_to_learn_first": "FastAPI WebSocket, asyncio, List of WebSocket objects, await ws.send_json(data)"
+        },
+        {
+          "step": "C4",
+          "action": "Create backend/kafka_consumer.py with the simulated event generator",
+          "what_to_learn_first": "asyncio.sleep, random module for generating fake sensor readings, asyncio.Queue",
+          "key_logic": "Every 2 seconds: generate a random sensor reading -> run through ml_inference -> if incident detected -> push to websocket_manager.broadcast()"
+        },
+        {
+          "step": "C5",
+          "action": "Create backend/graph_router.py - load OSMnx Delhi graph",
+          "what_to_learn_first": "osmnx.graph_from_place, osmnx.nearest_nodes, networkx.shortest_path",
+          "commands": "pip install osmnx networkx | python -c 'import osmnx as ox; G = ox.graph_from_place(\"Delhi, India\"); print(len(G.nodes))'",
+          "warning": "First run downloads ~200MB of map data. Cache it with osmnx.settings.use_cache=True"
+        },
+        {
+          "step": "C6",
+          "action": "Create backend/main.py with all routes wired up",
+          "test_commands": [
+            "python backend/main.py",
+            "curl http://localhost:8000/api/incidents",
+            "wscat -c ws://localhost:8000/ws/telemetry  (should receive JSON every 2 seconds)"
+          ],
+          "success_condition": "Browser can connect to ws://localhost:8000/ws/telemetry and receives JSON events with real ML predictions every 2 seconds"
+        }
+      ]
+    },
+
+    "phase_D": {
+      "name": "Phase D: Frontend Integration (Days 9-11)",
+      "goal": "Make the React frontend consume real data from the backend. Map shows real incidents from ML. Dispatch sends real Dijkstra route.",
+      "prerequisite": "Phase C backend must be running (python backend/main.py)",
+      "steps": [
+        {
+          "step": "D1",
+          "action": "Add proxy to vite.config.js so React dev server forwards /api calls to FastAPI",
+          "code": "server: { proxy: { '/api': 'http://localhost:8000', '/ws': { target: 'ws://localhost:8000', ws: true } } }",
+          "why": "Without this, CORS blocks the browser from calling localhost:8000 from localhost:5173"
+        },
+        {
+          "step": "D2",
+          "action": "Create src/hooks/useWebSocket.js custom hook",
+          "what_to_learn_first": "React useRef, useEffect cleanup, WebSocket API, JSON.parse"
+        },
+        {
+          "step": "D3",
+          "action": "Create src/services/apiService.js with fetchIncidents(), dispatchAmbulance(), fetchStreamMetrics()",
+          "what_to_learn_first": "fetch API, async/await, try/catch for error handling"
+        },
+        {
+          "step": "D4",
+          "action": "Modify src/App.jsx to use WebSocket hook instead of mockEngine",
+          "important": "Keep mockEngine as fallback: if WebSocket not connected, use mock data. This means the UI never breaks.",
+          "success_condition": "Open browser, you see incidents appearing on the map IN REAL TIME from actual ML model predictions"
+        },
+        {
+          "step": "D5",
+          "action": "Modify LiveEventLog.jsx to receive real events prop from App.jsx",
+          "success_condition": "Event log shows new events auto-appending at the top as ML detects incidents"
+        },
+        {
+          "step": "D6",
+          "action": "Modify handleDispatch in App.jsx to call POST /api/dispatch",
+          "success_condition": "Clicking 'Dispatch Ambulance' draws a real Dijkstra route on the Leaflet map as a polyline"
+        },
+        {
+          "step": "D7",
+          "action": "Add connection status indicator to Header.jsx",
+          "code": "Green pulsing dot = LIVE (WebSocket connected). Yellow = connecting. Red = mock mode (backend offline)."
+        }
+      ]
+    },
+
+    "phase_E": {
+      "name": "Phase E: Real Kafka (Optional, Days 12-14)",
+      "goal": "Replace the simulated event generator with real Apache Kafka",
+      "prerequisite": "Docker Desktop installed. Phase D complete.",
+      "note": "This phase is optional for the college demo but makes the project technically genuine.",
+      "steps": [
+        {
+          "step": "E1",
+          "action": "Create docker-compose.yml with Kafka in KRaft mode (no ZooKeeper needed)",
+          "commands": "docker-compose up -d",
+          "success_condition": "docker ps shows kafka container running"
+        },
+        {
+          "step": "E2",
+          "action": "Create Kafka topics manually using kafka-topics.sh or confluent CLI",
+          "commands": "kafka-topics.sh --create --topic cctv-events --partitions 3 --replication-factor 1 --bootstrap-server localhost:9092"
+        },
+        {
+          "step": "E3",
+          "action": "Update backend/kafka_consumer.py to use real confluent_kafka.Consumer instead of the asyncio fake generator",
+          "what_to_learn_first": "confluent_kafka.Consumer configuration: bootstrap.servers, group.id, auto.offset.reset"
+        },
+        {
+          "step": "E4",
+          "action": "Create backend/kafka_producer_simulator.py - a Python script that produces realistic sensor event JSON to the 6 Kafka topics at realistic rates",
+          "commands": "python backend/kafka_producer_simulator.py  (run in separate terminal)"
+        }
+      ]
+    }
+  },
+
+  "6_backend_api_contracts": {
+    "title": "Exact API contracts React frontend expects from FastAPI backend",
+    "note": "Both sides must agree on these schemas exactly. Build backend to match these, then frontend just plugs in.",
+    "websocket_event_schema": {
+      "endpoint": "ws://localhost:8000/ws/telemetry",
+      "direction": "Server -> Client (pushed by backend)",
+      "message_type": "JSON",
+      "schema": {
+        "type": "INCIDENT | GPS_UPDATE | STREAM_HEALTH",
+        "timestamp": "ISO-8601 string",
+        "data": {
+          "for_INCIDENT": {
+            "id": "string like INC-0101",
+            "incident_type": "Accident | Congestion | Audio | Weather",
+            "severity": "1 | 2 | 3 | 4",
+            "severity_label": "Low | Moderate | High | Critical",
+            "lat": "float",
+            "lng": "float",
+            "source_topic": "cctv-events | accident-events | audio-events",
+            "ml_metadata": {
+              "rf_confidence": "float 0.0-1.0",
+              "xgb_severity_proba": "[float, float, float, float]",
+              "lstm_speed_15min": "float km/h"
+            }
+          },
+          "for_GPS_UPDATE": {
+            "ambulances": [
+              {
+                "id": "AMB-01",
+                "lat": "float",
+                "lng": "float",
+                "speed_kmh": "float",
+                "status": "Patrolling | Dispatched",
+                "target_incident_id": "string | null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "rest_endpoints": [
+      {
+        "method": "GET",
+        "path": "/api/incidents",
+        "returns": "Array of last 20 incident objects (same schema as WebSocket INCIDENT message)",
+        "used_by": "App.jsx on initial load before WebSocket connects"
+      },
+      {
+        "method": "POST",
+        "path": "/api/dispatch",
+        "body": { "ambulance_id": "AMB-03", "incident_id": "INC-0101", "dest_lat": 28.572, "dest_lng": 77.212 },
+        "returns": { "route_coords": "[[lat, lng], ...]", "eta_seconds": 252, "distance_km": 2.4 },
+        "used_by": "handleDispatch() in App.jsx when user clicks Dispatch button"
+      },
+      {
+        "method": "GET",
+        "path": "/api/stream-metrics",
+        "returns": {
+          "cctv_fps": 1240,
+          "ambulances_active": 5,
+          "weather_temp_c": 26.4,
+          "sensors_count": 428,
+          "kafka_topics_healthy": true,
+          "ml_latency_ms": 14.2
+        },
+        "used_by": "CityPulseStreams.jsx to show real throughput numbers"
+      },
+      {
+        "method": "GET",
+        "path": "/api/kafka/latest-payload",
+        "query_param": "topic=cctv-events",
+        "returns": "Latest message object from that Kafka topic partition",
+        "used_by": "BackendPipelineInternals.jsx Kafka Payload Inspector tab"
+      }
+    ]
+  },
+
+  "7_priority_order": {
+    "title": "What to build FIRST for maximum impact",
+    "explanation": "If you only have 1 week, build in this order to always have a working demo",
+    "order": [
+      {
+        "priority": 1,
+        "item": "Phase B: Train all 4 ML models and save .pkl/.pt files",
+        "why_first": "Models are the heart of the project. Without them, nothing is real. Training takes time but no coding skill is needed beyond running a script."
+      },
+      {
+        "priority": 2,
+        "item": "Phase C (steps C2-C4): FastAPI with simulated events + ML inference + WebSocket broadcast",
+        "why_second": "This is the single biggest upgrade. Once this works, your backend is ACTUALLY running ML models and broadcasting real predictions. The quality of the demo jumps from 0% real to 80% real."
+      },
+      {
+        "priority": 3,
+        "item": "Phase D (steps D1-D5): Connect React to WebSocket, show real ML events on map",
+        "why_third": "This is what the audience SEES. Map shows real dots from real predictions."
+      },
+      {
+        "priority": 4,
+        "item": "Phase D (step D6): Real Dijkstra dispatch",
+        "why_fourth": "The most impressive demo moment. Clicking dispatch draws a real optimal route on the map."
+      },
+      {
+        "priority": 5,
+        "item": "Phase A: Real data preparation from US Accidents CSV",
+        "why_fifth": "Better training data = better model accuracy. But even with synthetic/sample data from Phase B, models will work."
+      },
+      {
+        "priority": 6,
+        "item": "Phase E: Real Kafka infrastructure",
+        "why_last": "Technically important but visually identical to simulated events. Only needed to prove scale to a technical audience."
+      }
+    ]
+  },
+
+  "8_hardware_reality_check": {
+    "title": "What your 8GB RAM laptop can actually run simultaneously",
+    "max_safe_configuration": {
+      "browser_react_app": "~300MB RAM",
+      "fastapi_uvicorn_server": "~150MB RAM",
+      "all_4_ml_models_loaded": "~600MB RAM (RF=200MB, XGB=50MB, LSTM=50MB, NLP=10MB)",
+      "osmnx_delhi_graph_in_memory": "~500MB RAM",
+      "total_for_real_backend": "~1.6GB RAM",
+      "remaining_for_os_and_browser": "~6.4GB - enough",
+      "conclusion": "You CAN run the full real backend (NO Kafka/Spark in docker) on your 8GB laptop. It will work fine."
+    },
+    "what_to_NOT_run_simultaneously": [
+      "Docker Kafka with 3 brokers (1.5GB each = 4.5GB total) - this WILL crash the laptop",
+      "pyspark with multiple workers",
+      "Loading full 3GB US Accidents CSV into pandas without chunking"
+    ],
+    "laptop_friendly_substitutes": {
+      "instead_of_kafka_cluster": "asyncio Queue in Python simulates Kafka perfectly for dev",
+      "instead_of_spark_cluster": "pandas + scikit-learn processing runs locally in the FastAPI process",
+      "instead_of_3GB_csv": "Use a 200k-row sampled parquet (45MB) for training - statistically representative"
+    }
+  }
+}

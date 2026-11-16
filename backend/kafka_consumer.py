@@ -5,6 +5,7 @@ updates ambulance kinematics along Dijkstra routes, and broadcasts live state vi
 """
 
 import asyncio
+import os
 import time
 import math
 import random
@@ -14,6 +15,7 @@ from backend.websocket_manager import ws_manager
 from backend.graph_router import delhi_router
 from backend.database import save_incident, save_dispatch
 from backend.weather_service import weather_service
+from backend.kafka_bridge import kafka_bridge
 from cctv.yolo_accident_analyzer import yolo_cctv_analyzer
 
 # Initial ambulance fleet deployed across key Delhi corridors
@@ -31,67 +33,112 @@ class CityPulseStreamEngine:
         self.incidents = []
         self.events_log = []
         self.stream_metrics = {
-            'cctv_fps': 1240,
+            'cctv_fps': 0.0,
             'ambulances_active': 5,
-            'weather_temp_c': 26.4,
-            'sensors_count': 428,
-            'events_processed': 14890,
-            'ml_latency_ms': 13.8,
-            'active_incidents': 0
+            'weather_temp_c': None,
+            'events_processed': 0,
+            'ml_latency_ms': 0.0,
+            'active_incidents': 0,
+            'stream_mode': 'local_recorded_video_replay',
+            'kafka_connected': False,
+            'spark_connected': False,
+            'last_event_source': None
         }
         self.latest_kafka_payloads = {}
+        self._broker_metadata = {}
         self.is_running = False
-        self._init_seed_data()
+        self._last_camera_incident_at = 0.0
+        self._next_video_incident_id = 102
 
-    def _init_seed_data(self):
-        # Seed with initial verified incidents evaluated by the models
-        initial_features = {
-            'Temperature(F)': 78.5,
-            'Humidity(%)': 84.0,
-            'Visibility(mi)': 1.8,
-            'Wind_Speed(mph)': 9.2,
-            'Precipitation(in)': 0.35,
-            'Traffic_Signal': 1,
-            'Junction': 0,
-            'Crossing': 1,
-            'Is_Day': 1,
-            'Hour': 19,
-            'DayOfWeek': 3,
-            'Month': 9
+    def _create_video_candidate(self, cctv_data: dict, live_w: dict, source: str) -> bool:
+        """Turn a camera heuristic into an explicitly review-required candidate."""
+        if not cctv_data.get('collision_flag'):
+            return False
+        if time.monotonic() - self._last_camera_incident_at < 20:
+            return False
+
+        features = {
+            'Temperature(F)': live_w['temperature_f'],
+            'Humidity(%)': live_w['humidity_pct'],
+            'Visibility(mi)': live_w['visibility_miles'],
+            'Wind_Speed(mph)': live_w['wind_speed_mph'],
+            'Precipitation(in)': live_w['precipitation_in'],
+            'Traffic_Signal': 0, 'Junction': 0, 'Crossing': 0,
+            'Is_Day': 1 if 6 <= datetime.now().hour <= 18 else 0,
+            'Hour': datetime.now().hour,
+            'DayOfWeek': datetime.now().weekday(), 'Month': datetime.now().month,
         }
-        rf_res = ml_engine.predict_incident(initial_features)
-        xgb_res = ml_engine.predict_severity(initial_features)
-        lstm_speed = ml_engine.forecast_speed([48.0, 42.0, 31.0, 22.0, 15.0])
-        nlp_res = ml_engine.classify_text("Multi-vehicle pileup on Ring Road near AIIMS flyover. Heavy smoke observed.")
-
-        seed_incident = {
-            'id': 'INC-0101',
-            'type': 'Accident',
-            'severity': xgb_res['severity_level'],
-            'severity_label': xgb_res['severity_label'],
-            'lat': 28.5720,
-            'lng': 77.2120,
-            'road': 'Ring Road South Approach',
-            'description': 'CCTV #104 YOLO collision detected + acoustic brake screech flagged.',
-            'timestamp': datetime.now().strftime("%H:%M:%S"),
-            'status': 'Active',
+        rf_result = ml_engine.predict_incident(features)
+        xgb_result = ml_engine.predict_severity(features)
+        pred_speed = ml_engine.forecast_speed([35.0] * 5)
+        now_str = datetime.now().strftime("%H:%M:%S")
+        incident = {
+            'id': f"INC-CCTV-{self._next_video_incident_id:04d}",
+            'type': 'Possible Road Incident',
+            'severity': xgb_result['severity_level'],
+            'severity_label': xgb_result['severity_label'],
+            'lat': float(cctv_data.get('lat', 28.5720)),
+            'lng': float(cctv_data.get('lng', 77.2120)),
+            'road': cctv_data.get('road', 'Recorded CCTV replay location (demo coordinate)'),
+            'description': (
+                f"{source}: YOLO vehicle-overlap heuristic flagged frame "
+                f"{cctv_data.get('frame_num', 'unknown')} in {cctv_data.get('video_file', 'camera stream')}. "
+                "Manual review required."
+            ),
+            'timestamp': now_str, 'status': 'Candidate', 'source': source,
             'ml_metadata': {
-                'rf_confidence': round(rf_res['confidence'] * 100, 1),
-                'xgb_severity': xgb_res['severity_label'],
-                'predicted_speed_15m': lstm_speed,
-                'nlp_emergency_flag': nlp_res['is_emergency']
-            }
+                'rf_confidence': round(rf_result['incident_probability'] * 100, 1),
+                'xgb_severity': xgb_result['severity_label'],
+                'predicted_speed_15m': pred_speed,
+                'forecast_data_source': 'synthetic_speed_sequences',
+                'camera_anomaly_score': cctv_data['anomaly_score'],
+                'manual_review_required': True,
+            },
         }
-        self.incidents.append(seed_incident)
-        save_incident(seed_incident)
-        self.events_log.append({
-            'id': f"EVT-{len(self.events_log)+1:03d}",
-            'time': seed_incident['timestamp'],
-            'type': 'INCIDENTS',
-            'title': f"Major Incident Detected ({seed_incident['severity_label']})",
-            'desc': f"{seed_incident['road']} - RF Confidence: {seed_incident['ml_metadata']['rf_confidence']}%",
-            'highlight': True
+        self._next_video_incident_id += 1
+        self._last_camera_incident_at = time.monotonic()
+        self.incidents.insert(0, incident)
+        self.incidents = self.incidents[:15]
+        save_incident(incident)
+        self.events_log.insert(0, {
+            'id': f"EVT-{len(self.events_log)+1:03d}", 'time': now_str,
+            'type': 'CCTV_REPLAY', 'title': f"Video Candidate ({xgb_result['severity_label']})",
+            'desc': f"{cctv_data.get('video_file', 'camera stream')} | review required",
+            'highlight': True, 'source': source,
         })
+        self.events_log = self.events_log[:50]
+        self.stream_metrics['last_event_source'] = source
+        return True
+
+    async def ingest_kafka_event(self, topic: str, payload: dict, metadata: dict) -> None:
+        """Receive a real broker record and make its broker metadata visible to the API/UI."""
+        self.stream_metrics['kafka_connected'] = True
+        self._broker_metadata[topic] = metadata
+        self.latest_kafka_payloads[topic] = {"topic": topic, **metadata, **payload}
+        if topic == 'cctv-events' and os.getenv("SPARK_ENABLED", "false").lower() != "true":
+            live_w = weather_service.get_current_weather()
+            self._create_video_candidate(payload, live_w, 'apache_kafka_recorded_video_replay')
+        elif topic == 'fused-events':
+            # Spark has already joined the camera reading with its nearby weather/audio data.
+            fused_camera = {
+                'collision_flag': payload.get('cctv_collision', False),
+                'anomaly_score': payload.get('cctv_anomaly', 0.0),
+                'camera_id': payload.get('camera_id'),
+                'video_file': 'Kafka/Spark fused camera event',
+                'frame_num': payload.get('event_time'),
+                'lat': payload.get('lat', 28.5720),
+                'lng': payload.get('lng', 77.2120),
+                'road': 'Kafka/Spark fused replay location',
+            }
+            weather = {
+                'temperature_f': payload.get('temperature_f', 75.0),
+                'humidity_pct': payload.get('humidity_pct', 70.0),
+                'visibility_miles': payload.get('visibility_mi', 3.0),
+                'wind_speed_mph': payload.get('wind_speed_mph', 5.0),
+                'precipitation_in': payload.get('precipitation_in', 0.0),
+            }
+            self.stream_metrics['spark_connected'] = True
+            self._create_video_candidate(fused_camera, weather, 'apache_spark_fused_event')
 
     def dispatch_ambulance(self, ambulance_id: str, incident_id: str, dest_lat: float, dest_lng: float) -> dict:
         """
@@ -105,11 +152,14 @@ class CityPulseStreamEngine:
         # Calculate Dijkstra route with real-time weather rain friction
         live_w = weather_service.get_current_weather()
         rain_factor = 1.0 + (live_w.get('rain_mm', 0.0) * 0.05)
+        incident = next((i for i in self.incidents if i['id'] == incident_id), None)
+        predicted_speed = float((incident or {}).get('ml_metadata', {}).get('predicted_speed_15m', 35.0))
         route_data = delhi_router.compute_dijkstra_route(
             orig_lat=amb['lat'],
             orig_lng=amb['lng'],
             dest_lat=dest_lat,
             dest_lng=dest_lng,
+            predicted_speed_kmh=predicted_speed,
             rain_friction_factor=rain_factor
         )
 
@@ -148,6 +198,22 @@ class CityPulseStreamEngine:
             'eta_minutes': route_data['eta_minutes'],
             'distance_meters': route_data['distance_meters']
         }
+
+    def select_best_ambulance(self, dest_lat: float, dest_lng: float, predicted_speed_kmh: float) -> dict:
+        """Choose the available ambulance with the shortest graph travel time."""
+        available = [a for a in self.ambulances if a['status'] == 'Patrolling'] or self.ambulances
+        live_w = weather_service.get_current_weather()
+        rain_factor = 1.0 + (live_w.get('rain_mm', 0.0) * 0.05)
+        options = []
+        for ambulance in available:
+            route = delhi_router.compute_dijkstra_route(
+                ambulance['lat'], ambulance['lng'], dest_lat, dest_lng,
+                predicted_speed_kmh=predicted_speed_kmh,
+                rain_friction_factor=rain_factor
+            )
+            options.append((route['eta_seconds'], ambulance, route))
+        _, selected, route = min(options, key=lambda item: item[0])
+        return {'ambulance': selected, 'route': route}
 
     def inject_citizen_report(self, text: str, road: str = None, lat: float = None, lng: float = None, auto_dispatch: bool = True) -> dict:
         """
@@ -252,17 +318,10 @@ class CityPulseStreamEngine:
 
         dispatch_result = None
         if auto_dispatch:
-            # Find closest patrolling or available ambulance
-            available_ambs = [a for a in self.ambulances if a['status'] == 'Patrolling']
-            if not available_ambs:
-                available_ambs = self.ambulances
-            
-            closest_amb = min(
-                available_ambs, 
-                key=lambda a: (a['lat'] - final_lat)**2 + (a['lng'] - final_lng)**2
-            )
+            # Select by calculated road travel time, not straight-line distance.
+            selection = self.select_best_ambulance(final_lat, final_lng, lstm_speed)
             dispatch_result = self.dispatch_ambulance(
-                ambulance_id=closest_amb['id'],
+                ambulance_id=selection['ambulance']['id'],
                 incident_id=inc_id,
                 dest_lat=final_lat,
                 dest_lng=final_lng
@@ -312,120 +371,150 @@ class CityPulseStreamEngine:
                         amb['lat'] += (random.random() - 0.5) * 0.0004
                         amb['lng'] += (random.random() - 0.5) * 0.0004
 
-                # 2. Every ~10 ticks, trigger a new anomaly telemetry reading
+                # 2. Create a candidate only from the recorded-video observation.
+                # Weather is real when available; road/GPS/audio streams are not invented here.
                 live_w = weather_service.get_current_weather()
                 self.stream_metrics['weather_temp_c'] = live_w['temperature_c']
+                self.stream_metrics['cctv_fps'] = cctv_data.get('fps', 0.0)
 
-                if event_counter % 5 == 0:
+                # When Kafka is enabled, publish the actual replay observation and
+                # weather snapshot. The broker consumer creates the candidate after
+                # reading the record back, so the decision path is genuinely brokered.
+                cctv_event = {
+                    **cctv_data,
+                    'event_id': f"cctv-replay-{event_counter}",
+                    'camera_id': 'CAM-DEMO-001',
+                    'lat': 28.5720,
+                    'lng': 77.2120,
+                    'road': 'Recorded CCTV replay location (demo coordinate)',
+                    'timestamp': datetime.now().isoformat(),
+                }
+                weather_event = {
+                    'event_id': f"weather-live-{event_counter}",
+                    # Weather is city-wide, but use the camera location in this demo
+                    # so Spark's spatial join can associate the two observations.
+                    'station_id': 'OPEN_METEO_DELHI', 'lat': 28.5720, 'lng': 77.2120,
+                    'timestamp': datetime.now().isoformat(),
+                    'temperature_f': live_w['temperature_f'], 'humidity_pct': live_w['humidity_pct'],
+                    'visibility_mi': live_w['visibility_miles'], 'wind_speed_mph': live_w['wind_speed_mph'],
+                    'precipitation_in': live_w['precipitation_in'],
+                }
+                broker_published = kafka_bridge.publish('cctv-events', cctv_event['event_id'], cctv_event)
+                if broker_published:
+                    kafka_bridge.publish('weather-events', weather_event['event_id'], weather_event)
+                    self.stream_metrics['kafka_connected'] = kafka_bridge.connected
+
+                cooldown_elapsed = time.monotonic() - self._last_camera_incident_at
+                if (not broker_published) and cctv_data.get('collision_flag') and cooldown_elapsed >= 20:
                     features = {
                         'Temperature(F)': live_w['temperature_f'],
                         'Humidity(%)': live_w['humidity_pct'],
                         'Visibility(mi)': live_w['visibility_miles'],
                         'Wind_Speed(mph)': live_w['wind_speed_mph'],
                         'Precipitation(in)': live_w['precipitation_in'],
-                        'Traffic_Signal': random.choice([0, 1]),
-                        'Junction': random.choice([0, 1]),
-                        'Crossing': random.choice([0, 1]),
+                        # These road-context fields are unknown for a replayed camera frame.
+                        # Zero means "not observed" and is recorded as a limitation in the event.
+                        'Traffic_Signal': 0,
+                        'Junction': 0,
+                        'Crossing': 0,
                         'Is_Day': 1 if 6 <= datetime.now().hour <= 18 else 0,
                         'Hour': datetime.now().hour,
                         'DayOfWeek': datetime.now().weekday(),
                         'Month': datetime.now().month
                     }
 
-                    # Real ML Model 1 (Random Forest)
+                    # The saved Random Forest predicts high severity, not incident/no-incident.
                     rf_result = ml_engine.predict_incident(features)
-
-                    # Real ML Model 3 (PyTorch LSTM)
-                    history_speeds = [random.uniform(20.0, 50.0) for _ in range(5)]
-                    pred_speed = ml_engine.forecast_speed(history_speeds)
-
-                    if rf_result['is_incident']:
-                        # Real ML Model 2 (XGBoost)
-                        xgb_result = ml_engine.predict_severity(features)
-
-                        # Real ML Model 4 (NLP)
-                        incident_types = ['Accident', 'Congestion', 'Weather Anomaly', 'Audio Flag']
-                        itype = random.choice(incident_types)
-                        nlp_input = f"{itype} reported near central Delhi. Speed dropped to {pred_speed} km/h."
-                        nlp_result = ml_engine.classify_text(nlp_input)
-
-                        # New Incident coordinates (Delhi corridor space)
-                        delhi_roads = [
-                            {'name': 'Ring Road - Moolchand', 'lat': 28.5670, 'lng': 77.2340},
-                            {'name': 'Barakhamba Road', 'lat': 28.6295, 'lng': 77.2285},
-                            {'name': 'Lodhi Road', 'lat': 28.5890, 'lng': 77.2210},
-                            {'name': 'Pusa Road', 'lat': 28.6430, 'lng': 77.1820},
-                            {'name': 'Patel Nagar', 'lat': 28.6520, 'lng': 77.1650}
-                        ]
-                        road_sample = random.choice(delhi_roads)
-                        inc_lat = road_sample['lat'] + (random.random() - 0.5) * 0.005
-                        inc_lng = road_sample['lng'] + (random.random() - 0.5) * 0.005
-
-                        new_inc = {
-                            'id': f"INC-{incident_id_counter:04d}",
-                            'type': itype,
-                            'severity': xgb_result['severity_level'],
-                            'severity_label': xgb_result['severity_label'],
-                            'lat': round(inc_lat, 5),
-                            'lng': round(inc_lng, 5),
-                            'road': road_sample['name'],
-                            'description': f"ML Flag: RF {round(rf_result['confidence']*100,1)}% | XGBoost {xgb_result['severity_label']} | LSTM 15m forecast: {pred_speed} km/h",
-                            'timestamp': now_str,
-                            'status': 'Active',
-                            'ml_metadata': {
-                                'rf_confidence': round(rf_result['confidence'] * 100, 1),
-                                'xgb_severity': xgb_result['severity_label'],
-                                'predicted_speed_15m': pred_speed,
-                                'nlp_emergency_flag': nlp_result['is_emergency']
-                            }
+                    xgb_result = ml_engine.predict_severity(features)
+                    # The LSTM still uses synthetic traffic training data. Keep this value visible
+                    # as a forecast experiment, not as measured Delhi sensor speed.
+                    pred_speed = ml_engine.forecast_speed([35.0, 35.0, 35.0, 35.0, 35.0])
+                    camera_location = {
+                        'lat': 28.5720,
+                        'lng': 77.2120,
+                        'road': 'Recorded CCTV replay location (demo coordinate)'
+                    }
+                    new_inc = {
+                        'id': f"INC-CCTV-{incident_id_counter:04d}",
+                        'type': 'Possible Road Incident',
+                        'severity': xgb_result['severity_level'],
+                        'severity_label': xgb_result['severity_label'],
+                        'lat': camera_location['lat'],
+                        'lng': camera_location['lng'],
+                        'road': camera_location['road'],
+                        'description': (
+                            f"Recorded-video replay: YOLO vehicle-overlap heuristic flagged frame "
+                            f"{cctv_data['frame_num']} in {cctv_data['video_file']}. Manual review required."
+                        ),
+                        'timestamp': now_str,
+                        'status': 'Candidate',
+                        'source': 'recorded_video_replay',
+                        'ml_metadata': {
+                            'rf_confidence': round(rf_result['incident_probability'] * 100, 1),
+                            'xgb_severity': xgb_result['severity_label'],
+                            'predicted_speed_15m': pred_speed,
+                            'forecast_data_source': 'synthetic_speed_sequences',
+                            'camera_anomaly_score': cctv_data['anomaly_score'],
+                            'manual_review_required': True
                         }
-                        incident_id_counter += 1
-                        self.incidents.insert(0, new_inc)
-                        self.incidents = self.incidents[:15]
-                        save_incident(new_inc)
-
-                        self.events_log.insert(0, {
-                            'id': f"EVT-{len(self.events_log)+1:03d}",
-                            'time': now_str,
-                            'type': 'INCIDENTS' if itype == 'Accident' else 'TRAFFIC',
-                            'title': f"{itype} Detected ({xgb_result['severity_label']})",
-                            'desc': f"{road_sample['name']} | RF: {round(rf_result['confidence']*100,1)}% | 15m Speed: {pred_speed} km/h",
-                            'highlight': xgb_result['severity_level'] >= 3
-                        })
-                        self.events_log = self.events_log[:50]
+                    }
+                    incident_id_counter += 1
+                    self._last_camera_incident_at = time.monotonic()
+                    self.incidents.insert(0, new_inc)
+                    self.incidents = self.incidents[:15]
+                    save_incident(new_inc)
+                    self.events_log.insert(0, {
+                        'id': f"EVT-{len(self.events_log)+1:03d}",
+                        'time': now_str,
+                        'type': 'CCTV_REPLAY',
+                        'title': f"Video Candidate ({xgb_result['severity_label']})",
+                        'desc': f"{cctv_data['video_file']} frame {cctv_data['frame_num']} | review required",
+                        'highlight': True,
+                        'source': 'recorded_video_replay'
+                    })
+                    self.events_log = self.events_log[:50]
+                    self.stream_metrics['last_event_source'] = 'recorded_video_replay'
 
                 # Update live metrics
                 elapsed = (time.perf_counter() - start_t) * 1000
-                self.stream_metrics['events_processed'] += 38
-                self.stream_metrics['ml_latency_ms'] = round(elapsed + 8.5, 1)
+                self.stream_metrics['events_processed'] += 1
+                self.stream_metrics['ml_latency_ms'] = round(elapsed, 1)
                 self.stream_metrics['active_incidents'] = len(self.incidents)
 
-                # Store latest payload for Kafka topic inspector
+                # Expose source observations for the inspector. These are local replay
+                # observations, not Kafka records, until a broker consumer is connected.
                 self.latest_kafka_payloads = {
                     'cctv-events': {
                         'topic': 'cctv-events',
-                        'partition': 2,
-                        'offset': 1489201 + event_counter * 14,
+                        'transport': 'local_direct_replay',
+                        'kafka_connected': False,
+                        'partition': None,
+                        'offset': None,
                         'timestamp': datetime.now().isoformat(),
                         'source_video': cctv_data['video_file'],
                         'frame_number': cctv_data['frame_num'],
                         'yolo_detected_vehicles': cctv_data['vehicles_detected'],
                         'anomaly_score': cctv_data['anomaly_score'],
                         'collision_flag': cctv_data['collision_flag'],
+                        'inference_ms': cctv_data.get('inference_ms'),
                         'frame_preview': '/cctv_live_frame.jpg'
                     },
                     'gps-events': {
                         'topic': 'gps-events',
-                        'partition': 0,
-                        'offset': 894012 + event_counter * 5,
+                        'transport': 'simulated_fleet_state',
+                        'kafka_connected': False,
+                        'partition': None,
+                        'offset': None,
                         'timestamp': datetime.now().isoformat(),
                         'fleet_size': len(self.ambulances),
                         'dispatched_units': sum(1 for a in self.ambulances if a['status'] == 'Dispatched')
                     },
                     'weather-events': {
                         'topic': 'weather-events',
-                        'partition': 1,
-                        'offset': 42109 + event_counter,
+                        'transport': 'direct_open_meteo_request',
+                        'kafka_connected': False,
+                        'partition': None,
+                        'offset': None,
                         'timestamp': datetime.now().isoformat(),
                         'station': 'VIDD New Delhi (Open-Meteo Live)',
                         'temp_c': live_w['temperature_c'],
@@ -437,12 +526,18 @@ class CityPulseStreamEngine:
                     },
                     'sensor-events': {
                         'topic': 'sensor-events',
-                        'partition': 3,
-                        'offset': 5410982 + event_counter * 18,
+                        'transport': 'not_connected',
+                        'kafka_connected': False,
+                        'partition': None,
+                        'offset': None,
                         'timestamp': datetime.now().isoformat(),
-                        'active_sensors': self.stream_metrics['sensors_count']
+                        'status': 'No live road-sensor source is connected.'
                     }
                 }
+                # Preserve real Kafka partition/offset metadata when broker mode is on.
+                for topic, metadata in self._broker_metadata.items():
+                    if topic in self.latest_kafka_payloads:
+                        self.latest_kafka_payloads[topic].update(metadata)
 
                 # 3. Broadcast real-time snapshot over WebSocket
                 payload = {

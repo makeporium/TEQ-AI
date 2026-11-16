@@ -1,57 +1,91 @@
-# TEQ Master Course: From Zero to Full-Stack Distributed Autonomous Smart City System
+# CityPulse Orientation and Simple Study Plan
 
-> **Project Name:** TEQ (*That Escalated Quickly*)  
-> **Subheading:** *See it. Understand it. Respond before it spreads.*  
-> **Mission:** Build a production-grade, multimodal, real-time emergency response and traffic optimization platform.
+Start with [README.md](README.md). It explains the project, the BDA requirement, and what is real versus simulated.
 
----
+## The project in one minute
 
-## Welcome to the Master Course
+CityPulse is a local prototype of a road-emergency control room for Delhi. It takes information from several sources, tries to identify important road events, estimates severity, chooses an ambulance route, saves the result, and displays it in a web dashboard.
 
-This course is designed to take you from **absolute ground zero** to a developer who can design, code, debug, explain, and defend every single layer of an enterprise-grade distributed AI system.
+The project is called a Big Data Analytics project because the final design is meant to deal with many streams of different kinds of data, not just one spreadsheet.
 
-You are not going to passively copy-paste code. You are going to understand **why** every technology was invented, **how** its internals operate down to the operating system and byte level, **where** its data is stored on disk, and **how to write the code yourself**.
+## The problem we are trying to solve
 
-Whether your professor asks you:
-- *"Where is Kafka's database stored and how does its offset management work?"*
-- *"Why can't you train an accident detector using just the US Accidents dataset?"*
-- *"How does Dijkstra's algorithm dynamically reroute an ambulance when an accident blocks a road segment?"*
-- *"Why did you use Spark micro-batching instead of pure event-by-event streaming?"*
+During a road emergency, useful information is often scattered. A camera may see stopped vehicles, weather may show rain, a road sensor may show a speed drop, and an ambulance may be nearby. If people must check every system separately, response is slow.
 
-...you will be able to answer with complete technical authority and deep engineering clarity.
+CityPulse is an experiment in putting those signals together. It is not a replacement for emergency services or a deployed city system.
 
----
+## The final design
 
-## Course Curriculum & Module Index
+```text
+camera / GPS / weather / traffic / audio / reports
+                    |
+                    v
+              Kafka message topics
+                    |
+                    v
+            Spark joins and cleans data
+                    |
+                    v
+             ML models and rules
+                    |
+                    v
+           route and dispatch decision
+                    |
+                    v
+       SQLite history + WebSocket dashboard
+```
 
-The course is divided into **15 comprehensive modules** matching the real-world engineering lifecycle:
+### Simple meanings
 
-| Module | File | Core Topics & Technologies |
-| :--- | :--- | :--- |
-| **00** | [00_ORIENTATION_AND_SYLLABUS.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/00_ORIENTATION_AND_SYLLABUS.md) | Course philosophy, mental models, hardware-aware engineering, master roadmap. |
-| **01** | [01_PHASE_0_FOUNDATIONS_AND_ARCHITECTURE.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/01_PHASE_0_FOUNDATIONS_AND_ARCHITECTURE.md) | Distributed architectures, Event-Driven Architecture (EDA), Node.js vs Python, React 19 + Vite, UI mock vs real telemetry. |
-| **02** | [02_PHASE_1_BIG_DATA_PROFILING_AND_CURATION.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/02_PHASE_1_BIG_DATA_PROFILING_AND_CURATION.md) | RAM, virtual memory & OS paging, why 3GB CSV crashes 8GB RAM, Python chunking generators, stratified sampling, video curation. |
-| **03** | [03_PHASE_2_COMPUTER_VISION_YOLO_AND_TRACKING.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/03_PHASE_2_COMPUTER_VISION_YOLO_AND_TRACKING.md) | Image tensors, CNNs, YOLO single-stage detection, anchor-free models, IoU, NMS, ByteTrack Kalman filtering, perspective homography. |
-| **04** | [04_PHASE_3_ACCIDENT_DETECTION_AND_TEMPORAL_MODELS.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/04_PHASE_3_ACCIDENT_DETECTION_AND_TEMPORAL_MODELS.md) | Vehicle kinematics, collision heuristics (deceleration, angle), temporal feature extraction, baseline classification, false alarm mitigation. |
-| **05** | [05_PHASE_4_BACKEND_FASTAPI_AND_WEBSOCKETS.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/05_PHASE_4_BACKEND_FASTAPI_AND_WEBSOCKETS.md) | HTTP REST vs WebSockets vs SSE vs gRPC, ASGI & Uvicorn, Python asyncio event loops, Pydantic schemas, React live streaming hook. |
-| **06** | [06_PHASE_5_APACHE_KAFKA_INTERNALS_DEEP_DIVE.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/06_PHASE_5_APACHE_KAFKA_INTERNALS_DEEP_DIVE.md) | Is Kafka a database? Commit logs, segment files (`.log`, `.index`), OS PageCache & Zero-Copy, KRaft consensus, consumer lag, 8GB RAM tuning. |
-| **07** | [07_PHASE_6_SEVERITY_PREDICTION_AND_TABULAR_ML.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/07_PHASE_6_SEVERITY_PREDICTION_AND_TABULAR_ML.md) | US Accidents 7.7M rows, feature engineering, data leakage prevention, ColumnTransformers, Random Forest vs XGBoost, class weighting, Joblib. |
-| **08** | [08_PHASE_7_ROAD_NETWORKS_OSM_AND_DYNAMIC_DIJKSTRA.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/08_PHASE_7_ROAD_NETWORKS_OSM_AND_DYNAMIC_DIJKSTRA.md) | Graph theory, OpenStreetMap (OSM) data, OSMnx & NetworkX, Dijkstra's algorithm, dynamic traffic multipliers, ambulance dispatch, green corridor preemption. |
-| **09** | [09_PHASE_8_TIME_SERIES_TRAFFIC_FORECASTING.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/09_PHASE_8_TIME_SERIES_TRAFFIC_FORECASTING.md) | Traffic flow theory (Greenshields model), lag features, baseline models, RNNs, LSTM gate mathematics, GRU, sequence windowing, MAE/RMSE. |
-| **10** | [10_PHASE_9_APACHE_SPARK_STREAMING_INTERNALS.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/10_PHASE_9_APACHE_SPARK_STREAMING_INTERNALS.md) | Distributed memory, Driver vs Executors, Spark Structured Streaming, 30s micro-batching, event time vs processing time, watermarks, checkpoints. |
-| **11** | [11_PHASE_10_MULTIMODAL_SENSOR_FUSION.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/11_PHASE_10_MULTIMODAL_SENSOR_FUSION.md) | Multimodal fusion (Early vs Late vs Hybrid), handling sensor dropouts, Bayesian confidence scoring, NOW/NEXT/WHY explainable AI logic. |
-| **12** | [12_PHASE_11_VIVA_DEFENSE_AND_SCALE_VISION.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/12_PHASE_11_VIVA_DEFENSE_AND_SCALE_VISION.md) | 50+ master viva questions & answers, answering hard examiner questions, unlimited resource vision (V2X, 10k 4K streams, SUMO digital twin). |
-| **13** | [13_PHASE_12_STREAM_JOINS_AND_FORENSIC_AUDITING.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/13_PHASE_12_STREAM_JOINS_AND_FORENSIC_AUDITING.md) | PySpark Structured Streaming spatial-temporal watermarked joins, Kafka KRaft simulator, courtroom-admissible forensic incident dossiers. |
-| **14** | [14_PHASE_13_CITIZEN_SOS_AND_VISION_GENERALIZATION.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/14_PHASE_13_CITIZEN_SOS_AND_VISION_GENERALIZATION.md) | Bystander Citizen SOS text ingestion via TF-IDF NLP, Dempster-Shafer acoustic-visual evidence pooling, CCTV normal vs accident generalization. |
-| **15** | [15_PHASE_14_IEEE_FINAL_PROJECT_RESEARCH_PAPER.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/15_PHASE_14_IEEE_FINAL_PROJECT_RESEARCH_PAPER.md) | Official IEEE academic capstone report: abstract, mathematical formulations, experimental benchmarks, top 10 viva defense questions. |
+- **Kafka:** a reliable shared inbox. Each data source puts messages in its own named queue called a topic.
+- **Docker:** a way to run an application, such as Kafka, inside a repeatable container instead of manually installing every part.
+- **Spark:** a tool for processing large or continuous data streams, especially when many machines may be involved.
+- **ML model:** a saved mathematical pattern learned from example data. It gives a prediction, not a fact.
+- **API:** a set of URLs that lets one program ask another program for data or an action.
+- **WebSocket:** a permanent connection that lets the backend push updates to the browser immediately.
+- **Dijkstra:** an algorithm that finds the cheapest route through a network. In this project, “cheap” means lower estimated travel time.
 
----
+## What you can run now
 
-## How to Study This Course
+1. The backend loads saved model files, a road graph, the database, recorded CCTV processing, and live weather.
+2. The browser connects to the backend by WebSocket and displays its current incidents and ambulances.
+3. A citizen SOS form can send typed text to the backend, save an incident, and request a route.
 
-1. **Read in Sequence:** Each module builds upon concepts introduced in the previous one. Don't jump to Spark before understanding Kafka and OS memory.
-2. **Predict, Code, Run:** Whenever a code snippet is provided, examine it, type it out, predict its output, run it, and inspect the variables.
-3. **Break Things Deliberately:** Send malformed JSON to Kafka, kill the consumer while the producer is running, feed an empty dataframe into the model, disconnect the WebSocket. Real engineering mastery comes from watching how systems fail.
-4. **Use the Viva Question Sections:** At the end of every chapter, test yourself with the Viva questions. Practice explaining the answers out loud without looking at the text.
+Read the audit before making stronger claims: [IMPLEMENTATION_AUDIT_2026-11-16.md](../IMPLEMENTATION_AUDIT_2026-11-16.md).
 
-Let's begin with **Module 01: Foundations, Reproducibility & Modern Architecture**.
+## Learn and build in this order
+
+1. Run the frontend and backend.
+2. Understand the available data and make a small clean sample.
+3. Run YOLO on a few videos; learn what it detects and what it cannot detect.
+4. Follow one event from the backend to the dashboard through WebSocket.
+5. Learn Kafka in a tiny example with one producer and one consumer.
+6. Connect a real Kafka consumer to the backend.
+7. Learn severity prediction, road graphs, and routing separately.
+8. Add Spark only after Kafka is truly working.
+9. Add more sources one by one and test each connection.
+
+## Definition of done for every step
+
+Do not call a feature complete just because a file exists. It is complete when you can:
+
+- run it with one documented command;
+- show its input and output;
+- test one normal case and one failure case;
+- explain its limitation in plain words; and
+- show where its output reaches the next component or the dashboard.
+
+## Suggested folder map
+
+| Folder | What it contains |
+| --- | --- |
+| `src/` | React browser dashboard |
+| `backend/` | FastAPI server, database, routing, WebSocket loop |
+| `cctv/` | recorded-video and YOLO code |
+| `data/` | processed samples, graph, and data-preparation scripts |
+| `ml/` | model-training scripts and saved models |
+| `kafka/` | Kafka Docker configuration and producer starter |
+| `spark/` | Spark stream-join starter |
+| `All datasets/` | original datasets; do not edit raw copies |
+
+Next: read `01_PHASE_0_FOUNDATIONS_AND_ARCHITECTURE.md`.

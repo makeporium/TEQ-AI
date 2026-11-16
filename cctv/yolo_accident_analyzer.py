@@ -149,7 +149,9 @@ class YoloAccidentAnalyzer:
 
         # Run YOLOv8 inference (fast CPU inference on resized frame)
         h, w = frame.shape[:2]
+        inference_started = time.perf_counter()
         results = self.model(frame, verbose=False)[0]
+        inference_ms = (time.perf_counter() - inference_started) * 1000
 
         detected_vehicles = []
         car_count = 0
@@ -263,7 +265,8 @@ class YoloAccidentAnalyzer:
             'motorcycles': motorcycle_count,
             'anomaly_score': round(anomaly_score, 2),
             'collision_flag': collision_detected,
-            'fps': 30.0,
+            'fps': round(1000 / inference_ms, 2) if inference_ms else 0.0,
+            'inference_ms': round(inference_ms, 2),
             'frame_num': frame_num,
             'preview_image_path': '/cctv_live_frame.jpg'
         }

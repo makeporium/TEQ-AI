@@ -53,7 +53,7 @@ const DataPipelineFlow = ({ onOpenPipelineDetails }) => {
           onClick={onOpenPipelineDetails}
           className="text-[10px] font-mono font-bold text-[#0284c7] hover:underline flex items-center gap-1"
         >
-          <span>INSPECT KAFKA & SPARK INTERNALS</span>
+          <span>VIEW PIPELINE STATUS</span>
           <span>➔</span>
         </button>
       </div>
@@ -62,7 +62,7 @@ const DataPipelineFlow = ({ onOpenPipelineDetails }) => {
       <div className="flex flex-col md:flex-row items-center gap-2 font-mono">
         <PipelineNode
           title="DATA SOURCES"
-          desc="6 heterogeneous feeds (video, GPS, weather, audio, sensors, stream)"
+          desc="Current: recorded video, simulated GPS, and live weather"
           icon={RiRadarFill}
           tag="INGEST"
           isFirst
@@ -72,25 +72,25 @@ const DataPipelineFlow = ({ onOpenPipelineDetails }) => {
 
         <PipelineNode
           title="KAFKA"
-          desc="Distributed pub-sub queue across 6 topics (fault tolerant)"
+          desc="Planned broker integration; starter configuration exists"
           icon={RiDatabase2Fill}
-          tag="QUEUE"
+          tag="PLANNED"
         />
 
         <RiArrowRightLine className="text-[#8e8a7c] shrink-0 hidden md:block" size={16} />
 
         <PipelineNode
           title="SPARK"
-          desc="Structured streaming 30s window fusion & feature alignment"
+          desc="Planned stream joins; starter job exists but is not active"
           icon={RiCpuFill}
-          tag="MICRO-BATCH"
+          tag="PLANNED"
         />
 
         <RiArrowRightLine className="text-[#8e8a7c] shrink-0 hidden md:block" size={16} />
 
         <PipelineNode
           title="ML MODELS"
-          desc="RF (Detection) · XGBoost (Severity) · LSTM (Traffic) · NLP"
+          desc="Saved models loaded locally; inputs and limits vary by model"
           icon={RiBrainFill}
           tag="4x INFERENCE"
         />
@@ -99,7 +99,7 @@ const DataPipelineFlow = ({ onOpenPipelineDetails }) => {
 
         <PipelineNode
           title="DECISION ENGINE"
-          desc="Dijkstra shortest path with dynamic LSTM congestion penalty"
+          desc="Cached road graph shortest path; forecast weighting is experimental"
           icon={RiRouteFill}
           tag="OSMNX GRAPH"
         />
@@ -108,9 +108,9 @@ const DataPipelineFlow = ({ onOpenPipelineDetails }) => {
 
         <PipelineNode
           title="ACTIONS"
-          desc="Instant ambulance allocation, green corridor & civilian diversion"
+          desc="Local dispatch and route visualisation; diversion is not implemented"
           icon={RiFlashlightFill}
-          tag="&lt; 3.0s"
+          tag="LOCAL DEMO"
         />
       </div>
     </div>

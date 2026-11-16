@@ -14,6 +14,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.database import init_db
 from backend.websocket_manager import ws_manager
 from backend.kafka_consumer import stream_engine
+from backend.ml_inference import ml_engine
+from backend.kafka_bridge import kafka_bridge
 from backend.routers import incidents, dispatch, metrics, cctv
 
 @asynccontextmanager
@@ -22,10 +24,13 @@ async def lifespan(app: FastAPI):
     init_db()
     print("[*] Starting CityPulse Real-Time Telemetry Background Engine...")
     stream_task = asyncio.create_task(stream_engine.start())
+    kafka_task = asyncio.create_task(kafka_bridge.consume(stream_engine.ingest_kafka_event))
     yield
     # Shutdown
     stream_engine.is_running = False
     stream_task.cancel()
+    kafka_bridge.stop()
+    kafka_task.cancel()
     print("[*] CityPulse Stream Engine shut down cleanly.")
 
 app = FastAPI(
@@ -56,11 +61,14 @@ async def health_check():
         "status": "healthy",
         "system": "TEQ CityPulse Real Backend",
         "models_loaded": {
-            "model_1_random_forest": True,
-            "model_2_xgboost": True,
-            "model_3_pytorch_lstm": True,
-            "model_4_tfidf_nlp": True
+            "model_1_random_forest": hasattr(ml_engine, "rf_model"),
+            "model_2_xgboost": hasattr(ml_engine, "xgb_model"),
+            "model_3_pytorch_lstm": hasattr(ml_engine, "lstm_model"),
+            "model_4_tfidf_nlp": hasattr(ml_engine, "nlp_model")
         },
+        "stream_mode": stream_engine.stream_metrics["stream_mode"],
+        "kafka_connected": kafka_bridge.connected,
+        "spark_connected": stream_engine.stream_metrics["spark_connected"],
         "active_websocket_connections": len(ws_manager.active_connections)
     }
 

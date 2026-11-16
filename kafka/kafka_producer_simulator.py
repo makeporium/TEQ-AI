@@ -88,9 +88,12 @@ class CityPulseKafkaProducer:
 
             # 1. CCTV Events
             cctv_payload = {
+                "event_id": f"cctv-{i}-{cam['camera_id']}",
                 "camera_id": cam['camera_id'],
                 "road": cam['road'],
-                "coordinates": {"lat": cam['lat'], "lng": cam['lng']},
+                # Keep coordinates top-level so Spark's declared schema can read them.
+                "lat": cam['lat'],
+                "lng": cam['lng'],
                 "timestamp": now_iso,
                 "yolo_detected_vehicles": random.randint(4, 18),
                 "anomaly_score": round(random.uniform(0.12, 0.94), 2),
@@ -112,10 +115,13 @@ class CityPulseKafkaProducer:
 
             # 3. Weather Events
             weather_payload = {
+                "event_id": f"weather-{i}",
                 "station_id": "VIDD_DELHI",
                 "timestamp": now_iso,
-                "lat": 28.6139,
-                "lng": 77.2090,
+                # City-wide weather is attached to this camera corridor so the
+                # demonstration Spark spatial join has a meaningful location match.
+                "lat": cam['lat'],
+                "lng": cam['lng'],
                 "temperature_f": round(random.uniform(70.0, 85.0), 1),
                 "humidity_pct": round(random.uniform(70.0, 92.0), 1),
                 "visibility_mi": round(random.uniform(1.5, 4.5), 1),
@@ -152,6 +158,7 @@ class CityPulseKafkaProducer:
                 peak_hz = round(random.uniform(300.0, 750.0), 1)
 
             audio_payload = {
+                "event_id": f"audio-{i}-{audio_id}",
                 "mic_id": audio_id,
                 "location": cam['road'],
                 "timestamp": now_iso,

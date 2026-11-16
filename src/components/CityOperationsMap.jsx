@@ -141,11 +141,11 @@ const CityOperationsMap = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b] opacity-70" />
-            <span>Traffic Flow</span>
+            <span>Traffic scenario</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-3 h-0.5 bg-[#15803d]" />
-            <span>Diversion (AI)</span>
+            <span>Diversion scenario</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="font-bold text-[#c92a2a]">H</span>
@@ -166,7 +166,7 @@ const CityOperationsMap = ({
             maxZoom={16}
           />
 
-          {/* Traffic Congestion Heat Rings (Soft amber/yellow) */}
+          {/* Static scenario overlay. No live road-sensor feed is connected yet. */}
           {layers.traffic && (
             <>
               <CircleMarker center={[28.6289, 77.2065]} radius={35} pathOptions={{ color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 0.18, weight: 0 }} />
@@ -267,24 +267,7 @@ const CityOperationsMap = ({
             />
           ))}
 
-          {/* Fallback polyline if static demo */}
-          {layers.fleet && (!ambulances.some(a => a.status === 'Dispatched' && a.route_coords && a.route_coords.length > 1)) && (
-            <Polyline
-              positions={[
-                [28.5850, 77.2180],
-                [28.5780, 77.2150],
-                [28.5720, 77.2120],
-                [28.5672, 77.2100]
-              ]}
-              pathOptions={{
-                color: '#0284c7',
-                weight: 4,
-                opacity: 0.95
-              }}
-            />
-          )}
-
-          {/* Green AI Suggested Civilian Diversion Route */}
+          {/* Static diversion scenario; computed civilian diversion is not implemented. */}
           {layers.diversion && (
             <Polyline
               positions={[
@@ -311,17 +294,17 @@ const CityOperationsMap = ({
         <div className="lg:col-span-8 p-3 border-r border-[#dad7cb]">
           <div className="flex items-center justify-between mb-2">
             <div className="text-[11px] font-mono font-bold text-[#14171a] uppercase tracking-wider">
-              TRAFFIC PREDICTION <span className="text-[10px] text-[#5c6370]">(NEXT 60 MIN)</span>
+              TRAFFIC SCENARIO <span className="text-[10px] text-[#5c6370]">(illustration, not live prediction)</span>
             </div>
             <div className="flex items-center gap-3 text-[10px] font-mono">
               <span className="flex items-center gap-1 text-[#c92a2a]">
-                <span className="w-2.5 h-0.5 bg-[#c92a2a]" /> Predicted Congestion
+                <span className="w-2.5 h-0.5 bg-[#c92a2a]" /> Scenario congestion
               </span>
               <span className="flex items-center gap-1 text-[#5c6370]">
                 <span className="w-2.5 h-0.5 border-t border-dashed border-[#5c6370]" /> Current
               </span>
               <span className="flex items-center gap-1 text-[#15803d]">
-                <span className="w-2.5 h-0.5 bg-[#15803d]" /> With Diversion (AI)
+                <span className="w-2.5 h-0.5 bg-[#15803d]" /> Scenario with diversion
               </span>
             </div>
           </div>

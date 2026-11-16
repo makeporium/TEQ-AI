@@ -8,7 +8,7 @@ import {
   RiDatabase2Fill 
 } from 'react-icons/ri';
 
-const StreamCard = ({ num, title, icon: Icon, metric, barColor }) => {
+const StreamCard = ({ num, title, icon: Icon, metric, barColor, status = 'REPLAY' }) => {
   return (
     <div className="bg-[#fcfbf9] border border-[#d6d3c7] p-2.5 rounded flex flex-col justify-between hover:border-[#14171a] transition-all">
       {/* Top title & icon */}
@@ -17,8 +17,8 @@ const StreamCard = ({ num, title, icon: Icon, metric, barColor }) => {
           <Icon size={13} className="text-[#5c6370]" />
           <span>{num}. {title}</span>
         </div>
-        <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-[#15803d] text-white font-bold uppercase">
-          LIVE
+        <span className={`text-[8px] font-mono px-1 py-0.2 rounded text-white font-bold uppercase ${status === 'LIVE' ? 'bg-[#15803d]' : status === 'SIMULATED' ? 'bg-[#d97706]' : 'bg-[#0284c7]'}`}>
+          {status}
         </span>
       </div>
 
@@ -59,7 +59,7 @@ const CityPulseStreams = ({ streamMetrics }) => {
               THE TEQ PULSE
             </h2>
             <span className="text-[10px] font-mono text-[#5c6370]">
-              SIX DATA STREAMS. ONE REAL-TIME PICTURE. {m.ml_latency_ms ? `[ML INFERENCE: ${m.ml_latency_ms}ms]` : ''}
+              CURRENT INPUT STATUS. {m.ml_latency_ms ? `[LOCAL LOOP: ${m.ml_latency_ms}ms]` : ''}
             </span>
           </div>
         </div>
@@ -71,48 +71,54 @@ const CityPulseStreams = ({ streamMetrics }) => {
           num="1"
           title="CCTV (VIDEO)"
           icon={RiVideoFill}
-          metric={m.cctv_fps ? `${m.cctv_fps.toLocaleString()} frames/s` : "1,240 frames/s"}
+          metric={m.cctv_fps ? `${m.cctv_fps.toLocaleString()} frames/s · recorded replay` : "Waiting for camera frame"}
           barColor="bg-[#0284c7]"
+          status="REPLAY"
         />
 
         <StreamCard
           num="2"
           title="GPS (AMBULANCES)"
           icon={RiCompass3Fill}
-          metric={m.ambulances_active ? `${m.ambulances_active} units tracking` : "5 units tracking"}
+          metric={m.ambulances_active ? `${m.ambulances_active} simulated units` : "Fleet not loaded"}
           barColor="bg-[#0ea5e9]"
+          status="SIMULATED"
         />
 
         <StreamCard
           num="3"
           title="WEATHER"
           icon={RiRainyFill}
-          metric={m.weather_temp_c ? `${m.weather_temp_c}°C · Delhi Live` : "24.5°C · Delhi Live"}
+          metric={m.weather_temp_c ? `${m.weather_temp_c}°C · Open-Meteo` : "Waiting for weather"}
           barColor="bg-[#10b981]"
+          status="LIVE"
         />
 
         <StreamCard
           num="4"
           title="ROAD SENSORS"
           icon={RiRoadMapFill}
-          metric={m.sensors_count ? `${m.sensors_count} sensors` : "428 sensors"}
+          metric="No sensor source connected"
           barColor="bg-[#f59e0b]"
+          status="PLANNED"
         />
 
         <StreamCard
           num="5"
           title="AUDIO (SIRENS)"
           icon={RiVolumeUpFill}
-          metric="Siren pattern active"
+          metric="No audio source connected"
           barColor="bg-[#ef4444]"
+          status="PLANNED"
         />
 
         <StreamCard
           num="6"
           title="ACCIDENT STREAM"
           icon={RiDatabase2Fill}
-          metric={m.events_processed ? `${m.events_processed.toLocaleString()} events` : "2,489,120 events"}
+          metric={m.events_processed ? `${m.events_processed.toLocaleString()} local loop ticks` : "Waiting for replay"}
           barColor="bg-[#8b5cf6]"
+          status="REPLAY"
         />
       </div>
     </div>

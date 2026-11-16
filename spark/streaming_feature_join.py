@@ -5,12 +5,12 @@ and meteorological weather sensor readings over rolling watermarked windows.
 Assembles feature vectors using Spark MLlib VectorAssembler for ML inference serving.
 
 Execution:
-    spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 spark/streaming_feature_join.py
+    spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 spark/streaming_feature_join.py
 """
 
 import os
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import from_json, col, expr, window, current_timestamp
+from pyspark.sql.functions import from_json, col, expr, to_json, struct, concat_ws, lit
 from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType, BooleanType, TimestampType
 from pyspark.ml.feature import VectorAssembler
 
@@ -78,7 +78,8 @@ def create_spark_streaming_pipeline():
         .selectExpr("CAST(value AS STRING) as json_str") \
         .select(from_json(col("json_str"), cctv_schema).alias("cctv")) \
         .select("cctv.*") \
-        .withWatermark("timestamp", "10 minutes")
+        .withWatermark("timestamp", "10 minutes") \
+        .alias("cctv")
 
     # Read raw Weather stream
     raw_weather = spark.readStream \
@@ -90,7 +91,8 @@ def create_spark_streaming_pipeline():
         .selectExpr("CAST(value AS STRING) as json_str") \
         .select(from_json(col("json_str"), weather_schema).alias("weather")) \
         .select("weather.*") \
-        .withWatermark("timestamp", "10 minutes")
+        .withWatermark("timestamp", "10 minutes") \
+        .alias("weather")
 
     # Read raw Audio stream (Acoustic Sensors)
     raw_audio = spark.readStream \
@@ -102,7 +104,8 @@ def create_spark_streaming_pipeline():
         .selectExpr("CAST(value AS STRING) as json_str") \
         .select(from_json(col("json_str"), audio_schema).alias("audio")) \
         .select("audio.*") \
-        .withWatermark("timestamp", "10 minutes")
+        .withWatermark("timestamp", "10 minutes") \
+        .alias("audio")
 
     # 4. Stream-Stream Spatial-Temporal Join (CCTV + Weather + Audio)
     # Condition: Timestamps within 5 minutes AND spatial distance approx < 0.005 degrees (~500m)
@@ -148,15 +151,29 @@ def create_spark_streaming_pipeline():
     assembler = VectorAssembler(inputCols=feature_cols, outputCol="features")
     assembled_stream = assembler.transform(joined_stream)
 
-    # 6. Output Sink: Write to Console / Memory Sink for downstream FastAPI scoring
-    query = assembled_stream.writeStream \
-        .format("console") \
+    # 6. Write fused records to a real Kafka topic. FastAPI consumes this topic.
+    fused_for_kafka = assembled_stream.select(
+        concat_ws("-", lit("fused"), col("camera_id"), col("event_time").cast("string")).alias("key"),
+        to_json(struct(
+            col("camera_id"), col("event_time"), col("lat"), col("lng"),
+            col("cctv_anomaly"), col("cctv_collision"),
+            col("acoustic_peak_db"), col("acoustic_signature"),
+            col("temperature_f"), col("humidity_pct"), col("visibility_mi"),
+            col("wind_speed_mph"), col("precipitation_in")
+        )).alias("value")
+    ).selectExpr("CAST(key AS STRING)", "CAST(value AS STRING)")
+
+    checkpoint_dir = os.getenv("SPARK_CHECKPOINT_DIR", "data/spark_checkpoints/fused_events")
+    query = fused_for_kafka.writeStream \
+        .format("kafka") \
+        .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP) \
+        .option("topic", "fused-events") \
+        .option("checkpointLocation", checkpoint_dir) \
         .outputMode("append") \
-        .option("truncate", "false") \
         .trigger(processingTime="10 seconds") \
         .start()
 
-    print("[+] PySpark Structured Streaming Pipeline active. Waiting for micro-batches...")
+    print("[+] PySpark pipeline active: cctv/weather/audio -> fused-events Kafka topic.")
     return query
 
 if __name__ == "__main__":
@@ -165,4 +182,4 @@ if __name__ == "__main__":
         q.awaitTermination()
     except Exception as e:
         print(f"[!] Spark execution note: {e}")
-        print("[*] To run with active Kafka cluster: spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 spark/streaming_feature_join.py")
+        print("[*] To run with active Kafka cluster: spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 spark/streaming_feature_join.py")

@@ -23,8 +23,7 @@ const BackendPipelineInternals = () => {
 
   React.useEffect(() => {
     // Fetch available CCTV videos on mount
-    fetch('http://127.0.0.1:8000/api/cctv/videos')
-      .then(res => res.json())
+    apiService.getCctvVideos()
       .then(data => {
         if (data.status === 'success' && data.data) {
           setCctvVideos(data.data);
@@ -37,12 +36,7 @@ const BackendPipelineInternals = () => {
   const handleSwitchCctv = async (videoName) => {
     setSwitchingVideo(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/cctv/switch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ video_name: videoName })
-      });
-      const data = await res.json();
+      const data = await apiService.switchCctvVideo(videoName);
       if (data.status === 'success') {
         setActiveVideoName(data.video_name);
         setCctvAnalysis(data.analysis);
@@ -214,7 +208,7 @@ const BackendPipelineInternals = () => {
             </h1>
           </div>
           <p className="text-xs font-mono text-[#5c6370] mt-0.5">
-            Decoupled real-time processing: Apache Kafka (Ingestion) ➔ Apache Spark Structured Streaming (30s Micro-batch) ➔ 4x ML Serving Layer ➔ Dijkstra Routing Graph
+            Current local replay path: recorded CCTV + weather ➔ FastAPI ➔ WebSocket ➔ dashboard. Kafka and Spark are integration stages, not active in this view.
           </p>
         </div>
 
@@ -222,11 +216,11 @@ const BackendPipelineInternals = () => {
         <div className="flex items-center gap-3 font-mono text-xs">
           <div className="bg-white border border-[#d2cfc3] px-2.5 py-1 rounded">
             <div className="text-[9px] text-[#666d7a] uppercase">KAFKA CLUSTER</div>
-            <div className="text-xs font-bold text-[#15803d]">3 BROKERS (KRAFT)</div>
+            <div className="text-xs font-bold text-[#d97706]">STARTER CONFIG / OFFLINE</div>
           </div>
           <div className="bg-white border border-[#d2cfc3] px-2.5 py-1 rounded">
             <div className="text-[9px] text-[#666d7a] uppercase">SPARK ENGINE</div>
-            <div className="text-xs font-bold text-[#0284c7]">30s WINDOW / 18.4K RPS</div>
+            <div className="text-xs font-bold text-[#d97706]">STARTER JOB / OFFLINE</div>
           </div>
           <div className="bg-white border border-[#d2cfc3] px-2.5 py-1 rounded">
             <div className="text-[9px] text-[#666d7a] uppercase">ML INFERENCE</div>
@@ -420,10 +414,9 @@ const BackendPipelineInternals = () => {
 
               {/* Spark Execution Metrics */}
               <div className="mt-4 pt-3 border-t border-[#eceae0] flex flex-wrap items-center justify-between gap-3 text-[11px]">
-                <span>Batch Processing Duration: <strong className="text-[#14171a]">1.42 seconds</strong></span>
-                <span>Active Micro-Batch Interval: <strong className="text-[#15803d]">30.0 seconds (Configurable to 5s)</strong></span>
-                <span>Worker Heap Memory: <strong className="text-[#14171a]">4.2 GB / 16 GB</strong></span>
-                <span>Output Rate: <strong className="text-[#0284c7]">18,400 records/sec</strong></span>
+                <span>Batch Processing: <strong className="text-[#d97706]">not connected</strong></span>
+                <span>Kafka Broker: <strong className="text-[#d97706]">not connected</strong></span>
+                <span>Current dashboard mode: <strong className="text-[#0284c7]">local replay</strong></span>
               </div>
             </div>
           </div>
@@ -446,12 +439,10 @@ const BackendPipelineInternals = () => {
                     <span className="text-[9px] px-1.5 py-0.2 rounded bg-[#0284c7] text-white font-bold">BINARY</span>
                   </div>
                   <p className="text-[11px] font-sans text-[#5c6370] mb-2">
-                    Trained on 7.7 million US-Accidents records. Filters out sensor jitter and false alarms. Answers: "Is this a real incident or background city noise?"
+                    Loaded from the local training artefact. It predicts a high-severity class from accident records; it is not a normal-versus-incident detector.
                   </p>
                   <div className="flex items-center justify-between text-[10px] text-[#333740] bg-[#f4f3ee] p-1.5 rounded">
-                    <span>Accuracy: <strong>94.2%</strong></span>
-                    <span>ROC-AUC: <strong>0.961</strong></span>
-                    <span>Latency: <strong>11ms</strong></span>
+                    <span>Evaluation: <strong>see audit</strong></span>
                   </div>
                 </div>
 
@@ -465,9 +456,7 @@ const BackendPipelineInternals = () => {
                     Inputs: Rain, visibility, road speed drop, time of day, CCTV vehicle count. Classifies severity into Low, Moderate, High, or Critical.
                   </p>
                   <div className="flex items-center justify-between text-[10px] text-[#333740] bg-[#f4f3ee] p-1.5 rounded">
-                    <span>Accuracy: <strong>88.4%</strong></span>
-                    <span>F1-Score: <strong>0.871</strong></span>
-                    <span>Latency: <strong>14ms</strong></span>
+                    <span>Evaluation: <strong>see audit</strong></span>
                   </div>
                 </div>
 
@@ -481,9 +470,7 @@ const BackendPipelineInternals = () => {
                     Ingests last 5 minutes of road speed sequence; forecasts next 15 minutes of traffic velocity. Enables proactive diversion before gridlock forms.
                   </p>
                   <div className="flex items-center justify-between text-[10px] text-[#333740] bg-[#f4f3ee] p-1.5 rounded">
-                    <span>Lookback: <strong>5 min</strong></span>
-                    <span>Horizon: <strong>15 min</strong></span>
-                    <span>MSE: <strong>0.038</strong></span>
+                    <span>Data: <strong>synthetic speed sequences</strong></span>
                   </div>
                 </div>
 
@@ -497,9 +484,7 @@ const BackendPipelineInternals = () => {
                     TF-IDF + Logistic Regression analyzing incoming citizen mobile reports, 112 dispatch transcripts, and audio speech-to-text keywords.
                   </p>
                   <div className="flex items-center justify-between text-[10px] text-[#333740] bg-[#f4f3ee] p-1.5 rounded">
-                    <span>Precision: <strong>91.8%</strong></span>
-                    <span>Recall: <strong>90.4%</strong></span>
-                    <span>Latency: <strong>8ms</strong></span>
+                    <span>Evaluation: <strong>see audit</strong></span>
                   </div>
                 </div>
               </div>
@@ -525,9 +510,9 @@ const BackendPipelineInternals = () => {
                   Weight(edge_i) = [ Length(edge_i) / Predicted_Speed_LSTM(edge_i) ] × RainFrictionFactor × IncidentBlockFactor
                 </div>
                 <ul className="list-disc list-inside text-[#5c6370] font-sans text-[11px] space-y-1">
-                  <li><strong>OpenStreetMap Graph:</strong> 48,210 nodes (intersections), 112,490 directed edges (road segments).</li>
-                  <li><strong>Ambulance Selection:</strong> Evaluates all 5 live vehicles simultaneously in &lt; 3.0 seconds and picks minimum travel time.</li>
-                  <li><strong>Civilian Diversion:</strong> Runs Yen's K-Shortest-Paths (K=3) to generate alternate detours and sends diversion signals to navigation apps.</li>
+                  <li><strong>OpenStreetMap Graph:</strong> cached local graph; startup currently reports 6,792 nodes and 16,650 edges.</li>
+                  <li><strong>Ambulance Selection:</strong> automatic SOS dispatch compares calculated route ETAs; manual dispatch uses the selected unit.</li>
+                  <li><strong>Civilian Diversion:</strong> not implemented yet; the green route is a visual scenario only.</li>
                 </ul>
               </div>
             </div>
@@ -565,7 +550,7 @@ const BackendPipelineInternals = () => {
               {/* JSON Code Viewer */}
               <div className="relative rounded bg-[#14171a] text-[#e2e8f0] p-3 font-mono text-[11px] overflow-x-auto border border-[#333842]">
                 <div className="flex items-center justify-between mb-2 pb-2 border-b border-[#333842] text-[#8e94a0] text-[10px]">
-                  <span>TOPIC: <strong className="text-cyan-400">{selectedTopic}</strong> {livePayload ? <span className="text-emerald-400 font-bold">[LIVE INGESTION]</span> : <span>| PARTITION: {topicPayloads[selectedTopic].partition} | OFFSET: {topicPayloads[selectedTopic].offset}</span>}</span>
+                  <span>TOPIC: <strong className="text-cyan-400">{selectedTopic}</strong> {livePayload?.kafka_connected ? <span className="text-emerald-400 font-bold">[LIVE KAFKA]</span> : <span className="text-amber-400 font-bold">[LOCAL REPLAY / NOT KAFKA]</span>}</span>
                   <button
                     onClick={handleCopy}
                     className="flex items-center gap-1 text-[10px] text-white bg-[#333842] hover:bg-[#444b58] px-2 py-0.5 rounded transition-all"
@@ -681,7 +666,7 @@ const BackendPipelineInternals = () => {
                   
                   {/* Status Banner */}
                   <div className={`p-3 rounded border text-xs ${
-                    activeVideoName.includes('Normal')
+                    !cctvAnalysis?.collision_flag
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                       : 'bg-red-50 border-red-300 text-red-900'
                   }`}>
@@ -689,9 +674,11 @@ const BackendPipelineInternals = () => {
                       Anomaly Detection Status
                     </div>
                     <div className="text-sm font-bold mt-0.5">
-                      {activeVideoName.includes('Normal') 
-                        ? '🟢 ZERO ANOMALIES · REGULAR TRAFFIC FLOW'
-                        : '🔴 VEHICULAR COLLISION ANOMALY DETECTED'}
+                      {cctvAnalysis
+                        ? (cctvAnalysis.collision_flag
+                          ? '🟠 POSSIBLE COLLISION · MANUAL REVIEW REQUIRED'
+                          : '🟢 NO HEURISTIC ALERT IN CURRENT FRAME')
+                        : '⚪ WAITING FOR CCTV ANALYSIS'}
                     </div>
                   </div>
 
@@ -700,19 +687,19 @@ const BackendPipelineInternals = () => {
                     <div className="flex justify-between text-xs mb-1">
                       <span>IoU & Deceleration Anomaly Score:</span>
                       <strong className="text-[#c92a2a]">
-                        {cctvAnalysis?.anomaly_score || (activeVideoName.includes('Normal') ? 0.08 : 0.88)}
+                        {cctvAnalysis?.anomaly_score ?? '—'}
                       </strong>
                     </div>
                     <div className="w-full h-2 bg-gray-300 rounded overflow-hidden">
                       <div 
                         className={`h-full transition-all duration-500 ${
-                          activeVideoName.includes('Normal') ? 'bg-emerald-500 w-[12%]' : 'bg-red-600 w-[88%]'
+                          cctvAnalysis?.collision_flag ? 'bg-amber-500 w-[88%]' : 'bg-emerald-500 w-[12%]'
                         }`}
                       />
                     </div>
                     <div className="flex justify-between text-[9px] text-gray-500 mt-1">
                       <span>Threshold: 0.45</span>
-                      <span>{activeVideoName.includes('Normal') ? 'Under Threshold' : 'Threshold Exceeded (Alarm)'}</span>
+                      <span>{cctvAnalysis ? 'Heuristic only; review video before action' : 'No result yet'}</span>
                     </div>
                   </div>
 
@@ -721,19 +708,19 @@ const BackendPipelineInternals = () => {
                     <div className="bg-[#f4f3ee] p-2 border border-[#dad7cb] rounded">
                       <div className="text-[10px] text-gray-500">CARS</div>
                       <div className="font-bold text-gray-900 text-sm">
-                        {cctvAnalysis?.cars || (activeVideoName.includes('Normal') ? 6 : 8)}
+                        {cctvAnalysis?.cars ?? '—'}
                       </div>
                     </div>
                     <div className="bg-[#f4f3ee] p-2 border border-[#dad7cb] rounded">
                       <div className="text-[10px] text-gray-500">TRUCKS</div>
                       <div className="font-bold text-gray-900 text-sm">
-                        {cctvAnalysis?.trucks || (activeVideoName.includes('Normal') ? 1 : 2)}
+                        {cctvAnalysis?.trucks ?? '—'}
                       </div>
                     </div>
                     <div className="bg-[#f4f3ee] p-2 border border-[#dad7cb] rounded">
                       <div className="text-[10px] text-gray-500">MOTORCYCLES</div>
                       <div className="font-bold text-gray-900 text-sm">
-                        {cctvAnalysis?.motorcycles || (activeVideoName.includes('Normal') ? 2 : 1)}
+                        {cctvAnalysis?.motorcycles ?? '—'}
                       </div>
                     </div>
                   </div>
@@ -741,8 +728,8 @@ const BackendPipelineInternals = () => {
                   {/* Inference Specs */}
                   <div className="p-2.5 bg-gray-50 border border-gray-200 rounded text-[10px] text-gray-600 space-y-1">
                     <div>Model: <strong>Ultralytics YOLOv8 Nano (yolov8n.pt)</strong></div>
-                    <div>Input Resolution: <strong>640x360 @ 30 FPS</strong></div>
-                    <div>Average CPU Inference Time: <strong>42.6 ms/frame</strong></div>
+                    <div>Input: <strong>recorded MP4 frame</strong></div>
+                    <div>Current inference: <strong>{cctvAnalysis?.inference_ms ? `${cctvAnalysis.inference_ms} ms/frame` : 'waiting'}</strong></div>
                   </div>
 
                 </div>

@@ -23,6 +23,6 @@ osmnx>=1.9.0
 opencv-python>=4.8.0
 ultralytics>=8.0.0
 
-# Big Data Streaming & Ingestion (Optional / Cluster)
-# kafka-python-ng>=2.2.0
-# pyspark>=3.5.0
+# Big Data Streaming & Ingestion (optional until Kafka/Spark are started)
+kafka-python-ng>=2.2.0
+pyspark>=3.5.0

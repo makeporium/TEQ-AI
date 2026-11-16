@@ -14,9 +14,10 @@ export const useWebSocket = (url) => {
   const connect = useCallback(() => {
     // If running in browser, determine proper ws URL
     const targetUrl = url || (
-      window.location.protocol === 'https:'
+      import.meta.env.VITE_WS_URL ||
+      (window.location.protocol === 'https:'
         ? `wss://${window.location.host}/ws/telemetry`
-        : `ws://${window.location.hostname}:8000/ws/telemetry`
+        : `ws://${window.location.hostname}:8000/ws/telemetry`)
     );
 
     try {

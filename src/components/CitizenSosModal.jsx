@@ -9,6 +9,7 @@ import {
   RiCpuLine,
   RiRouteFill
 } from 'react-icons/ri';
+import { apiService } from '../services/apiService';
 import { TbAmbulance } from 'react-icons/tb';
 
 const PRESET_SCENARIOS = [
@@ -81,23 +82,17 @@ const CitizenSosModal = ({ isOpen, onClose, onIncidentInjected }) => {
     setErrorMsg("");
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/incidents/report", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: reportText.trim(),
-          road: selectedLandmark.name,
-          lat: selectedLandmark.lat,
-          lng: selectedLandmark.lng,
-          auto_dispatch: autoDispatch
-        })
+      const data = await apiService.reportCitizenIncident({
+        text: reportText.trim(),
+        road: selectedLandmark.name,
+        lat: selectedLandmark.lat,
+        lng: selectedLandmark.lng,
+        auto_dispatch: autoDispatch
       });
 
-      if (!response.ok) {
-        throw new Error(`Server returned HTTP ${response.status}`);
+      if (!data || data.status !== 'success') {
+        throw new Error('The backend could not process the report.');
       }
-
-      const data = await response.json();
       setResultData(data);
 
       if (onIncidentInjected && data.incident) {

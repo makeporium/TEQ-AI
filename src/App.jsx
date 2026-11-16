@@ -7,6 +7,8 @@ import CityPulseStreams from './components/CityPulseStreams';
 import DataPipelineFlow from './components/DataPipelineFlow';
 import BackendPipelineInternals from './components/BackendPipelineInternals';
 import IntersectionSimulation from './components/IntersectionSimulation';
+import IncidentAuditModal from './components/IncidentAuditModal';
+import CitizenSosModal from './components/CitizenSosModal';
 import { generateIncident, generateAmbulance } from './services/mockEngine';
 import { useWebSocket } from './hooks/useWebSocket';
 import { apiService } from './services/apiService';
@@ -19,6 +21,10 @@ function App() {
   const [events, setEvents] = useState([]);
   const [streamMetrics, setStreamMetrics] = useState(null);
   const [feedbackNotice, setFeedbackNotice] = useState(null);
+  const [currentWeather, setCurrentWeather] = useState(null);
+  const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
+  const [auditTarget, setAuditTarget] = useState({ incident: null, ambulance: null });
+  const [isCitizenSosOpen, setIsCitizenSosOpen] = useState(false);
 
   // Connect to live real-time WebSocket backend
   const { lastMessage, status: wsStatus } = useWebSocket();
@@ -28,11 +34,17 @@ function App() {
     setTimeout(() => setFeedbackNotice(null), 3500);
   };
 
-  // Clock ticker
+  // Clock ticker & weather fetcher
   useEffect(() => {
     const clock = setInterval(() => {
       setCurrentTime(new Date().toLocaleTimeString());
     }, 1000);
+
+    // Fetch initial live weather telemetry
+    apiService.getCurrentWeather().then(res => {
+      if (res && res.weather) setCurrentWeather(res.weather);
+    });
+
     return () => clearInterval(clock);
   }, []);
 
@@ -153,6 +165,7 @@ function App() {
         setActiveTab={setActiveTab} 
         currentTime={currentTime}
         backendStatus={wsStatus}
+        onOpenCitizenSos={() => setIsCitizenSosOpen(true)}
       />
 
       {/* Floating Action Toast Notification */}
@@ -194,6 +207,10 @@ function App() {
                   onDispatch={handleDispatch}
                   onDivert={handleDivert}
                   onNotifyHospitals={handleNotifyHospitals}
+                  onOpenAudit={(inc, amb) => {
+                    setAuditTarget({ incident: inc, ambulance: amb });
+                    setIsAuditModalOpen(true);
+                  }}
                 />
               </div>
             </div>
@@ -224,6 +241,39 @@ function App() {
           </div>
         )}
       </main>
+
+      {/* Forensic Incident Audit & Investigation Dossier Modal */}
+      <IncidentAuditModal 
+        isOpen={isAuditModalOpen}
+        onClose={() => setIsAuditModalOpen(false)}
+        incident={auditTarget.incident || selectedIncident}
+        weather={currentWeather}
+        ambulance={auditTarget.ambulance}
+      />
+
+      {/* Citizen SOS Emergency Report & NLP Injection Modal */}
+      <CitizenSosModal 
+        isOpen={isCitizenSosOpen}
+        onClose={() => setIsCitizenSosOpen(false)}
+        onIncidentInjected={(newInc, dispatchData) => {
+          setIncidents(prev => [newInc, ...prev]);
+          setSelectedIncidentId(newInc.id);
+          if (dispatchData && dispatchData.ambulance_id) {
+            setAmbulances(prev => prev.map(a => {
+              if (a.id === dispatchData.ambulance_id) {
+                return {
+                  ...a,
+                  status: 'Dispatched',
+                  eta: `${dispatchData.eta_minutes} min`,
+                  targetIncident: { lat: newInc.lat, lng: newInc.lng, id: newInc.id }
+                };
+              }
+              return a;
+            }));
+          }
+          showNotification(`🚨 CITIZEN SOS RECEIVED: ${newInc.severity_label.toUpperCase()} at ${newInc.road}. Nearest unit dispatched!`);
+        }}
+      />
     </div>
   );
 }

@@ -149,6 +149,131 @@ class CityPulseStreamEngine:
             'distance_meters': route_data['distance_meters']
         }
 
+    def inject_citizen_report(self, text: str, road: str = None, lat: float = None, lng: float = None, auto_dispatch: bool = True) -> dict:
+        """
+        Processes an ad-hoc citizen emergency report using real ML Model 4 (TF-IDF NLP)
+        combined with current atmospheric readings from Model 1 & 2.
+        Saves to SQLite, raises an immediate priority alert, and optionally dispatches the nearest ambulance.
+        """
+        now_str = datetime.now().strftime("%H:%M:%S")
+        live_w = weather_service.get_current_weather()
+        
+        # 1. Real NLP Model 4 inference on citizen text
+        nlp_res = ml_engine.classify_text(text)
+        is_emergency = nlp_res.get('is_emergency', True)
+        nlp_confidence = round(nlp_res.get('confidence', 0.88) * 100, 1)
+
+        # 2. Weather & Context feature preparation for Model 1 (RF) & Model 2 (XGBoost)
+        features = {
+            'Temperature(F)': live_w.get('temperature_f', 75.0),
+            'Humidity(%)': live_w.get('humidity_pct', 80.0),
+            'Visibility(mi)': live_w.get('visibility_miles', 3.0),
+            'Wind_Speed(mph)': live_w.get('wind_speed_mph', 8.0),
+            'Precipitation(in)': live_w.get('precipitation_in', 0.0),
+            'Traffic_Signal': 1,
+            'Junction': 1,
+            'Crossing': 1,
+            'Is_Day': 1 if 6 <= datetime.now().hour <= 18 else 0,
+            'Hour': datetime.now().hour,
+            'DayOfWeek': datetime.now().weekday(),
+            'Month': datetime.now().month
+        }
+        rf_res = ml_engine.predict_incident(features)
+        xgb_res = ml_engine.predict_severity(features)
+
+        # Elevate severity if NLP detects emergency or high urgency keywords
+        text_lower = text.lower()
+        critical_words = ['fatal', 'fire', 'smoke', 'bleed', 'flipped', 'unconscious', 'pileup', 'trapped', 'head-on']
+        if any(w in text_lower for w in critical_words):
+            severity_level = 4
+            severity_label = "Critical"
+        elif is_emergency or xgb_res['severity_level'] >= 3:
+            severity_level = 3
+            severity_label = "Severe"
+        else:
+            severity_level = max(2, xgb_res['severity_level'])
+            severity_label = xgb_res['severity_label']
+
+        # 3. Forecast local speed drop using Model 3 (PyTorch LSTM)
+        hist_speeds = [38.0, 30.0, 22.0, 15.0, 8.0] if severity_level >= 3 else [42.0, 36.0, 31.0, 25.0, 20.0]
+        lstm_speed = ml_engine.forecast_speed(hist_speeds)
+
+        # Default coordinates (Central Delhi landmarks)
+        default_locations = [
+            {'name': 'Connaught Place Radial 1', 'lat': 28.6315, 'lng': 77.2167},
+            {'name': 'AIIMS Trauma Centre Approach', 'lat': 28.5672, 'lng': 77.2100},
+            {'name': 'India Gate Roundabout', 'lat': 28.6129, 'lng': 77.2295},
+            {'name': 'Dhaula Kuan Flyover', 'lat': 28.5916, 'lng': 77.1615},
+            {'name': 'Ring Road - Moolchand', 'lat': 28.5670, 'lng': 77.2340}
+        ]
+        target_loc = random.choice(default_locations)
+        final_lat = round(float(lat) if lat is not None else target_loc['lat'], 5)
+        final_lng = round(float(lng) if lng is not None else target_loc['lng'], 5)
+        final_road = road if road else target_loc['name']
+
+        # Construct incident record
+        inc_id = f"INC-SOS-{int(time.time()) % 10000:04d}"
+        new_inc = {
+            'id': inc_id,
+            'type': 'Citizen SOS Emergency',
+            'severity': severity_level,
+            'severity_label': severity_label,
+            'lat': final_lat,
+            'lng': final_lng,
+            'road': final_road,
+            'description': f"SOS Bystander: \"{text[:75]}\" | NLP Urgency: {nlp_confidence}%",
+            'timestamp': now_str,
+            'status': 'Active',
+            'ml_metadata': {
+                'rf_confidence': round(rf_res['confidence'] * 100, 1),
+                'xgb_severity': severity_label,
+                'predicted_speed_15m': lstm_speed,
+                'nlp_emergency_flag': is_emergency,
+                'nlp_confidence': nlp_confidence,
+                'nlp_raw_text': text
+            }
+        }
+
+        # Persist and prioritize
+        save_incident(new_inc)
+        self.incidents.insert(0, new_inc)
+        self.stream_metrics['active_incidents'] = len([i for i in self.incidents if i['status'] == 'Active'])
+
+        event = {
+            'id': f"EVT-{len(self.events_log)+1:03d}",
+            'time': now_str,
+            'type': 'CITIZEN_SOS',
+            'title': f"EMERGENCY SOS INJECTED: {severity_label.upper()}",
+            'desc': f"{final_road} - \"{text[:50]}...\" (NLP Score: {nlp_confidence}%)",
+            'highlight': True
+        }
+        self.events_log.insert(0, event)
+        self.events_log = self.events_log[:50]
+
+        dispatch_result = None
+        if auto_dispatch:
+            # Find closest patrolling or available ambulance
+            available_ambs = [a for a in self.ambulances if a['status'] == 'Patrolling']
+            if not available_ambs:
+                available_ambs = self.ambulances
+            
+            closest_amb = min(
+                available_ambs, 
+                key=lambda a: (a['lat'] - final_lat)**2 + (a['lng'] - final_lng)**2
+            )
+            dispatch_result = self.dispatch_ambulance(
+                ambulance_id=closest_amb['id'],
+                incident_id=inc_id,
+                dest_lat=final_lat,
+                dest_lng=final_lng
+            )
+
+        return {
+            'status': 'success',
+            'incident': new_inc,
+            'dispatch': dispatch_result
+        }
+
     async def start(self):
         """
         Continuous stream loop: runs real ML inferences on incoming telemetry batches

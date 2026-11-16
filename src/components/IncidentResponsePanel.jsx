@@ -15,7 +15,8 @@ const IncidentResponsePanel = ({
   onSelectIncident, 
   onDispatch, 
   onDivert, 
-  onNotifyHospitals 
+  onNotifyHospitals,
+  onOpenAudit 
 }) => {
   const [activeStep, setActiveStep] = useState('NOW');
   const [selectedAmbulanceId, setSelectedAmbulanceId] = useState('AMB-01');
@@ -300,7 +301,7 @@ const IncidentResponsePanel = ({
       </div>
 
       {/* Footer Metrics */}
-      <div className="p-3 border-t border-[#dad7cb] bg-[#f4f3ee]">
+      <div className="p-3 border-t border-[#dad7cb] bg-[#f4f3ee] space-y-2">
         <div className="flex items-center justify-between text-xs font-mono">
           <div>
             <div className="text-[9px] uppercase text-[#666d7a]">ML CONFIDENCE</div>
@@ -317,6 +318,15 @@ const IncidentResponsePanel = ({
             <div className="text-base font-bold text-[#15803d]">{selectedAmbulance.eta}</div>
           </div>
         </div>
+
+        {/* View Forensic Incident Dossier Button */}
+        <button
+          onClick={() => onOpenAudit && onOpenAudit(currentIncident, selectedAmbulance)}
+          className="w-full py-1.5 px-2 bg-[#14171a] hover:bg-[#333842] text-white text-[10px] font-mono font-bold rounded flex items-center justify-center gap-1.5 transition-all shadow-sm"
+        >
+          <span>VIEW FORENSIC INCIDENT DOSSIER</span>
+          <span>➔</span>
+        </button>
       </div>
     </div>
   );

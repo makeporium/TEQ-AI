@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.database import init_db
 from backend.websocket_manager import ws_manager
 from backend.kafka_consumer import stream_engine
-from backend.routers import incidents, dispatch, metrics
+from backend.routers import incidents, dispatch, metrics, cctv
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -48,6 +48,7 @@ app.add_middleware(
 app.include_router(incidents.router)
 app.include_router(dispatch.router)
 app.include_router(metrics.router)
+app.include_router(cctv.router)
 
 @app.get("/api/health")
 async def health_check():

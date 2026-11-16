@@ -1,0 +1,28 @@
+# TEQ CityPulse - Python Dependencies
+# Core Backend & WebSockets
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+pydantic>=2.0.0
+websockets>=12.0.0
+requests>=2.31.0
+
+# Machine Learning & Scientific Computing
+numpy>=1.24.0
+pandas>=2.0.0
+scikit-learn>=1.4.0
+xgboost>=2.0.0
+imbalanced-learn>=0.12.0
+joblib>=1.3.0
+torch>=2.0.0
+
+# Spatial & Graph Routing
+networkx>=3.0
+osmnx>=1.9.0
+
+# Computer Vision & Edge AI
+opencv-python>=4.8.0
+ultralytics>=8.0.0
+
+# Big Data Streaming & Ingestion (Optional / Cluster)
+# kafka-python-ng>=2.2.0
+# pyspark>=3.5.0

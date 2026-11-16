@@ -65,6 +65,68 @@ class YoloAccidentAnalyzer:
         self.prev_centroids.clear()
         print(f"[+] YOLO CCTV Engine opened video: {self.current_video_name}")
 
+    def get_available_videos(self) -> List[Dict[str, Any]]:
+        """Returns catalog of accident and normal videos for live evaluation."""
+        catalog = []
+        # Accident videos
+        accident_dir = "All datasets/CCTV/RoadAccidents"
+        if os.path.exists(accident_dir):
+            for f in sorted(os.listdir(accident_dir))[:8]:
+                if f.endswith('.mp4'):
+                    path = os.path.join(accident_dir, f).replace("\\", "/")
+                    catalog.append({
+                        'id': f,
+                        'name': f,
+                        'category': 'Accident',
+                        'path': path,
+                        'is_active': (getattr(self, 'current_video_name', '') == f)
+                    })
+        # Normal traffic videos
+        normal_dir = "All datasets/CCTV/Normal Road"
+        if os.path.exists(normal_dir):
+            for f in sorted(os.listdir(normal_dir))[:6]:
+                if f.endswith('.mp4'):
+                    path = os.path.join(normal_dir, f).replace("\\", "/")
+                    catalog.append({
+                        'id': f,
+                        'name': f,
+                        'category': 'Normal Traffic',
+                        'path': path,
+                        'is_active': (getattr(self, 'current_video_name', '') == f)
+                    })
+        return catalog
+
+    def switch_video(self, video_name_or_path: str) -> Dict[str, Any]:
+        """Switches active video source to test model performance."""
+        target_path = None
+        if os.path.exists(video_name_or_path):
+            target_path = video_name_or_path
+        else:
+            for d in ["All datasets/CCTV/RoadAccidents", "All datasets/CCTV/Normal Road"]:
+                candidate = os.path.join(d, video_name_or_path)
+                if os.path.exists(candidate):
+                    target_path = candidate
+                    break
+
+        if not target_path:
+            return {'status': 'error', 'message': f'Video file not found: {video_name_or_path}'}
+
+        if self.cap:
+            self.cap.release()
+
+        self.cap = cv2.VideoCapture(target_path)
+        self.current_video_name = os.path.basename(target_path)
+        self.prev_centroids.clear()
+        print(f"[+] YOLO CCTV switched to video: {self.current_video_name}")
+
+        res = self.process_next_frame()
+        return {
+            'status': 'success',
+            'video_name': self.current_video_name,
+            'category': 'Normal Traffic' if 'Normal' in self.current_video_name else 'Accident',
+            'analysis': res
+        }
+
     def process_next_frame(self) -> Dict[str, Any]:
         """
         Reads one frame from the active CCTV video, runs YOLOv8,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { RiBuilding4Line } from 'react-icons/ri';
 
-const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconnected' }) => {
+const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconnected', onOpenCitizenSos }) => {
   return (
     <header className="border-b border-[#c8c5b8] bg-[#ece9df] select-none shrink-0">
       {/* Top Masthead Bar */}
@@ -142,9 +142,19 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
           </button>
         </div>
 
-        <div className="hidden md:flex items-center gap-2 text-xs font-mono text-[#4a505c]">
-          <span className="w-2 h-2 rounded-full bg-[#c92a2a] animate-ping" />
-          <span className="font-bold text-[#c92a2a]">25 ACTIVE INCIDENTS MONITORED</span>
+        <div className="flex items-center gap-3 text-xs font-mono">
+          <button
+            onClick={onOpenCitizenSos}
+            className="px-3 py-1 bg-[#c92a2a] hover:bg-[#b02525] active:scale-95 text-white font-bold rounded flex items-center gap-1.5 shadow transition-all"
+            title="Inject real-time bystander emergency text and run live NLP inference"
+          >
+            <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+            <span>REPORT CITIZEN SOS</span>
+          </button>
+          <div className="hidden lg:flex items-center gap-2 text-[#4a505c]">
+            <span className="w-2 h-2 rounded-full bg-[#c92a2a] animate-ping" />
+            <span className="font-bold text-[#c92a2a]">ACTIVE INCIDENTS MONITORED</span>
+          </div>
         </div>
       </div>
 

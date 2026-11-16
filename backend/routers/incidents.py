@@ -2,11 +2,35 @@
 Incidents & Event Log Router
 """
 
+from typing import Optional
 from fastapi import APIRouter
+from pydantic import BaseModel, Field
 from backend.kafka_consumer import stream_engine
 from backend.database import get_recent_incidents, get_dispatch_history
 
 router = APIRouter(prefix="/api", tags=["incidents"])
+
+class CitizenReportRequest(BaseModel):
+    text: str = Field(..., description="Bystander text description of the emergency")
+    road: Optional[str] = Field(None, description="Reported road or landmark name")
+    lat: Optional[float] = Field(None, description="Latitude coordinates")
+    lng: Optional[float] = Field(None, description="Longitude coordinates")
+    auto_dispatch: Optional[bool] = Field(True, description="Automatically dispatch nearest ambulance via Dijkstra")
+
+@router.post("/incidents/report")
+async def report_citizen_incident(req: CitizenReportRequest):
+    """
+    Ingests citizen emergency report, runs live NLP classification,
+    evaluates environmental severity, persists to SQLite, and triggers ambulance dispatch.
+    """
+    result = stream_engine.inject_citizen_report(
+        text=req.text,
+        road=req.road,
+        lat=req.lat,
+        lng=req.lng,
+        auto_dispatch=req.auto_dispatch if req.auto_dispatch is not None else True
+    )
+    return result
 
 @router.get("/incidents")
 async def get_incidents():

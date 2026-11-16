@@ -24,7 +24,7 @@ Whether your professor asks you:
 
 ## Course Curriculum & Module Index
 
-The course is divided into **12 comprehensive modules** matching the real-world engineering lifecycle:
+The course is divided into **15 comprehensive modules** matching the real-world engineering lifecycle:
 
 | Module | File | Core Topics & Technologies |
 | :--- | :--- | :--- |
@@ -41,6 +41,9 @@ The course is divided into **12 comprehensive modules** matching the real-world 
 | **10** | [10_PHASE_9_APACHE_SPARK_STREAMING_INTERNALS.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/10_PHASE_9_APACHE_SPARK_STREAMING_INTERNALS.md) | Distributed memory, Driver vs Executors, Spark Structured Streaming, 30s micro-batching, event time vs processing time, watermarks, checkpoints. |
 | **11** | [11_PHASE_10_MULTIMODAL_SENSOR_FUSION.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/11_PHASE_10_MULTIMODAL_SENSOR_FUSION.md) | Multimodal fusion (Early vs Late vs Hybrid), handling sensor dropouts, Bayesian confidence scoring, NOW/NEXT/WHY explainable AI logic. |
 | **12** | [12_PHASE_11_VIVA_DEFENSE_AND_SCALE_VISION.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/12_PHASE_11_VIVA_DEFENSE_AND_SCALE_VISION.md) | 50+ master viva questions & answers, answering hard examiner questions, unlimited resource vision (V2X, 10k 4K streams, SUMO digital twin). |
+| **13** | [13_PHASE_12_STREAM_JOINS_AND_FORENSIC_AUDITING.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/13_PHASE_12_STREAM_JOINS_AND_FORENSIC_AUDITING.md) | PySpark Structured Streaming spatial-temporal watermarked joins, Kafka KRaft simulator, courtroom-admissible forensic incident dossiers. |
+| **14** | [14_PHASE_13_CITIZEN_SOS_AND_VISION_GENERALIZATION.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/14_PHASE_13_CITIZEN_SOS_AND_VISION_GENERALIZATION.md) | Bystander Citizen SOS text ingestion via TF-IDF NLP, Dempster-Shafer acoustic-visual evidence pooling, CCTV normal vs accident generalization. |
+| **15** | [15_PHASE_14_IEEE_FINAL_PROJECT_RESEARCH_PAPER.md](file:///c:/Users/astro/Desktop/College%20Ayush/BDA/CityPulse/full%20WORK/15_PHASE_14_IEEE_FINAL_PROJECT_RESEARCH_PAPER.md) | Official IEEE academic capstone report: abstract, mathematical formulations, experimental benchmarks, top 10 viva defense questions. |
 
 ---
 

@@ -1,5 +1,5 @@
 """
-Dispatch & Decision Engine Router
+Dispatch, Civilian Diversion & Intersection Preemption Router
 """
 
 from fastapi import APIRouter
@@ -9,11 +9,17 @@ from backend.kafka_consumer import stream_engine
 
 router = APIRouter(prefix="/api", tags=["dispatch"])
 
+
 class DispatchRequest(BaseModel):
-    ambulance_id: str = "AMB-03"
+    ambulance_id: str = "AMB-01"
     incident_id: str = "INC-0101"
-    dest_lat: float = 28.5720
-    dest_lng: float = 77.2120
+    dest_lat: float = 28.6129
+    dest_lng: float = 77.2295
+
+
+class DiversionRequest(BaseModel):
+    incident_id: Optional[str] = None
+
 
 @router.post("/dispatch")
 async def dispatch_unit(req: DispatchRequest):
@@ -27,6 +33,33 @@ async def dispatch_unit(req: DispatchRequest):
         "status": "dispatched",
         "data": result
     }
+
+
+@router.post("/diversion")
+async def trigger_diversion(req: DiversionRequest):
+    """Computes genuine OSM Dijkstra bypass detour around incident zone."""
+    div = stream_engine.compute_and_activate_diversion(req.incident_id)
+    return {
+        "status": "success",
+        "data": div
+    }
+
+
+@router.get("/diversion")
+async def get_current_diversion():
+    return {
+        "status": "success",
+        "data": stream_engine.active_diversion
+    }
+
+
+@router.get("/intersection/state")
+async def get_intersection_state():
+    return {
+        "status": "success",
+        "data": stream_engine.intersection_state
+    }
+
 
 @router.get("/ambulances")
 async def get_ambulances():

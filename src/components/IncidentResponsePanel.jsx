@@ -1,55 +1,57 @@
 import React, { useState } from 'react';
-import { 
-  RiLightbulbFill, 
-  RiRouteLine, 
+import {
+  RiLightbulbFill,
+  RiRouteLine,
   RiArrowRightLine,
-  RiHospitalLine,
-  RiCheckDoubleFill
+  RiCheckDoubleFill,
+  RiVideoFill
 } from 'react-icons/ri';
 import { TbAmbulance } from 'react-icons/tb';
+import { API_BASE } from '../services/apiService';
 
-const IncidentResponsePanel = ({ 
-  selectedIncident, 
-  incidents = [], 
-  ambulances = [], 
-  onSelectIncident, 
-  onDispatch, 
-  onDivert, 
+const IncidentResponsePanel = ({
+  selectedIncident,
+  incidents = [],
+  ambulances = [],
+  onSelectIncident,
+  onDispatch,
+  onDivert,
   onNotifyHospitals,
-  onOpenAudit 
+  onOpenAudit,
+  onOpenYoloInspector,
+  cctvAnalysis = null
 }) => {
-  const [activeStep, setActiveStep] = useState('NOW');
   const [selectedAmbulanceId, setSelectedAmbulanceId] = useState('AMB-01');
-  const [hospitalNotified, setHospitalNotified] = useState(false);
+  const [localNotifiedIds, setLocalNotifiedIds] = useState({});
 
-  // Fallback if no incident selected
   const currentIncident = selectedIncident || incidents[0] || {
-    id: 'INC-0101',
-    road: 'Ring Road South',
-    severity_label: 'Severe',
-    severity: 3,
-    lat: 28.5720,
-    lng: 77.2120,
+    id: 'INC-WAITING',
+    road: 'Central Delhi Monitoring Zone',
+    severity_label: 'Standby',
+    severity: 2,
+    lat: 28.6129,
+    lng: 77.2295,
     ml_metadata: {
-      rf_confidence: 92.4,
-      xgb_severity: 'Severe',
-      predicted_speed_15m: 19.8,
-      nlp_emergency_flag: true
+      rf_confidence: 0,
+      xgb_severity: 'Moderate',
+      predicted_speed_15m: 35.0,
+      nlp_emergency_flag: false
     }
   };
 
   const selectedAmbulance = ambulances.find(a => a.id === selectedAmbulanceId) || ambulances[0] || {
     id: 'AMB-01',
     status: 'Patrolling',
-    eta: '4.5 min',
+    eta: '5.0 min',
     currentRoad: 'Connaught Outer Circle'
   };
 
-  // Calculate approximate distance
+  const hospitalNotified = Boolean(currentIncident.hospital_notified || localNotifiedIds[currentIncident.id]);
+
   const calcDist = (amb) => {
     if (!amb || !currentIncident) return '3.2 km';
     const dLat = (amb.lat - currentIncident.lat) * 111;
-    const dLng = (amb.lng - currentIncident.lng) * 96;
+    const dLng = (amb.lng - currentIncident.lng) * 97;
     const dist = Math.sqrt(dLat * dLat + dLng * dLng);
     return `${dist.toFixed(1)} km`;
   };
@@ -61,11 +63,13 @@ const IncidentResponsePanel = ({
   };
 
   const handleHospitalClick = () => {
-    setHospitalNotified(true);
+    setLocalNotifiedIds(prev => ({ ...prev, [currentIncident.id]: true }));
     if (onNotifyHospitals) {
       onNotifyHospitals('AIIMS Trauma Centre', currentIncident);
     }
   };
+
+  const frameStamp = cctvAnalysis?.frame_num ?? cctvAnalysis?.timestamp ?? 'init';
 
   return (
     <div className="arch-panel rounded-none border border-[#c8c5b8] flex flex-col h-full bg-[#fcfbf9] overflow-hidden">
@@ -83,21 +87,19 @@ const IncidentResponsePanel = ({
           </div>
         </div>
 
-        {/* Priority Badge */}
         <span className={`text-white text-[10px] font-mono font-bold px-2 py-0.5 rounded tracking-widest uppercase ${
           currentIncident.severity >= 3 ? 'bg-[#c92a2a]' : 'bg-[#d97706]'
         }`}>
-          {currentIncident.severity_label || 'CRITICAL'}
+          {currentIncident.severity_label || 'MONITOR'}
         </span>
       </div>
 
       <div className="p-3 flex-1 overflow-y-auto space-y-3 font-mono text-xs">
-        {/* Active Incident Dropdown Selector */}
         {incidents.length > 0 && (
           <div className="bg-[#f0eee6] p-2 rounded border border-[#dad7cb]">
             <div className="flex items-center justify-between text-[10px] text-[#5c6370] font-bold mb-1">
               <span>SELECT ACTIVE INCIDENT:</span>
-              <span className="text-[#c92a2a]">{incidents.length} IN PROGRESS</span>
+              <span className="text-[#c92a2a]">{incidents.length} DETECTED</span>
             </div>
             <select
               value={currentIncident.id}
@@ -106,57 +108,65 @@ const IncidentResponsePanel = ({
             >
               {incidents.map((inc) => (
                 <option key={inc.id} value={inc.id}>
-                  [{inc.severity_label}] {inc.id} - {inc.road} ({inc.type})
+                  [{inc.severity_label}] {inc.id} - {inc.road} ({inc.source || inc.type})
                 </option>
               ))}
             </select>
           </div>
         )}
 
-        {/* CCTV Camera Thumbnail & Accident Header */}
-        <div className="flex gap-3 items-start border-b border-[#eceae0] pb-3">
-          {/* Real YOLO CCTV Camera Frame */}
-          <div className="relative w-28 h-20 bg-[#14171a] rounded overflow-hidden border border-[#555a66] shrink-0">
-            <img 
-              src="/cctv_live_frame.jpg" 
-              alt="Live YOLO CCTV Analysis"
-              className="w-full h-full object-cover"
-              onError={(e) => { e.target.style.display = 'none'; }}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30 pointer-events-none" />
-            
-            <div className="absolute top-1 left-1 bg-black/70 text-[8px] text-emerald-400 px-1 py-0.2 rounded flex items-center gap-1">
-              <span className="w-1 h-1 rounded-full bg-emerald-400 animate-ping" />
-              <span>YOLOv8 CAM</span>
+        {/* CCTV Camera Thumbnail & Full Inspector Link */}
+        <div className="border-b border-[#eceae0] pb-3 space-y-2">
+          <div className="flex gap-3 items-start">
+            <div className="relative w-28 h-20 bg-[#14171a] rounded overflow-hidden border border-[#555a66] shrink-0">
+              <img
+                src={`${API_BASE}/api/cctv/frame?t=${encodeURIComponent(frameStamp)}`}
+                alt="Live YOLO CCTV Analysis"
+                className="w-full h-full object-cover"
+                onError={(e) => { e.target.src = '/cctv_live_frame.jpg'; }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30 pointer-events-none" />
+
+              <div className="absolute top-1 left-1 bg-black/75 text-[8px] text-emerald-400 px-1 py-0.2 rounded flex items-center gap-1">
+                <span className="w-1 h-1 rounded-full bg-emerald-400 animate-ping" />
+                <span>#{cctvAnalysis?.frame_num ?? 0}</span>
+              </div>
+              <div className={`absolute bottom-1 right-1 text-[8px] px-1 py-0.2 rounded font-bold text-white ${
+                cctvAnalysis?.collision_flag ? 'bg-red-600/90' : 'bg-emerald-700/80'
+              }`}>
+                {cctvAnalysis?.collision_flag ? 'OVERLAP' : 'YOLOv8'}
+              </div>
             </div>
-            <div className="absolute bottom-1 right-1 text-[8px] bg-red-600/80 text-white px-1 py-0.2 rounded font-bold">
-              AI TRACK
+
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold text-[#14171a] leading-tight truncate" style={{ fontFamily: "'Oswald', sans-serif" }}>
+                {currentIncident.road}
+              </h3>
+              <div className="text-[10px] text-[#5c6370] font-mono mt-0.5 truncate">
+                ID: <strong className="text-[#14171a]">{currentIncident.id}</strong> · {currentIncident.timestamp || 'Live'}
+              </div>
+
+              <div className="mt-1.5 space-y-0.5 text-[11px] text-[#333740] font-sans">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#c92a2a]">📍</span>
+                  <span>{currentIncident.lat}, {currentIncident.lng}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#0284c7]">⚡</span>
+                  <span>RF: <strong>{currentIncident.ml_metadata?.rf_confidence ?? 0}%</strong> · Vehicles: <strong>{cctvAnalysis?.vehicles_detected ?? 0}</strong></span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div>
-            <h3 className="text-sm font-bold text-[#14171a] leading-tight" style={{ fontFamily: "'Oswald', sans-serif" }}>
-              {currentIncident.road}
-            </h3>
-            <div className="text-[10px] text-[#5c6370] font-mono mt-0.5">
-              Incident ID: <strong className="text-[#14171a]">{currentIncident.id}</strong> · {currentIncident.timestamp || 'Live'}
-            </div>
-
-            <div className="mt-2 space-y-1 text-[11px] text-[#333740] font-sans">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[#c92a2a]">📍</span>
-                <span>Lat: {currentIncident.lat}, Lng: {currentIncident.lng}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[#0284c7]">⚡</span>
-                <span>RF Confidence: <strong>{currentIncident.ml_metadata?.rf_confidence || 88}%</strong></span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[#d97706]">⚠️</span>
-                <span>Severity: <strong className="uppercase text-[#c92a2a]">{currentIncident.severity_label || 'Severe'}</strong></span>
-              </div>
-            </div>
-          </div>
+          <button
+            onClick={() => onOpenYoloInspector && onOpenYoloInspector()}
+            className="w-full py-1 px-2 bg-[#f0eee6] hover:bg-[#e5e2d6] border border-[#c8c5b8] text-[#14171a] text-[10px] font-mono font-bold rounded flex items-center justify-center gap-1.5 transition-all"
+          >
+            <RiVideoFill className="text-[#c92a2a]" size={13} />
+            <span>OPEN FULL YOLO VIDEO & IoU MATH INSPECTOR</span>
+            <span>➔</span>
+          </button>
         </div>
 
         {/* Step 1: Interactive Ambulance Selector */}
@@ -183,15 +193,15 @@ const IncidentResponsePanel = ({
                       : 'bg-white border-[#dad7cb] text-[#333] hover:bg-[#faf9f5]'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${
                       amb.status === 'Dispatched' ? 'bg-[#ef4444] animate-ping' : 'bg-[#15803d]'
                     }`} />
                     <span>{amb.id}</span>
-                    <span className="text-[10px] text-[#5c6370]">({amb.currentRoad || amb.status})</span>
+                    <span className="text-[10px] text-[#5c6370] truncate">({amb.currentRoad || amb.status})</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#0284c7] font-mono">{dist} away</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[10px] text-[#0284c7] font-mono">{dist}</span>
                     <span className={`text-[9px] px-1.5 py-0.5 rounded font-mono ${
                       amb.status === 'Dispatched' ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'
                     }`}>
@@ -203,7 +213,6 @@ const IncidentResponsePanel = ({
             })}
           </div>
 
-          {/* Big Dispatch Action Button */}
           <button
             onClick={handleDispatchClick}
             className="w-full mt-2 py-2.5 rounded bg-[#0284c7] hover:bg-[#0369a1] text-white font-mono font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.98]"
@@ -214,11 +223,10 @@ const IncidentResponsePanel = ({
           </button>
         </div>
 
-        {/* Action Steps: Diversion & Hospital Alert */}
+        {/* Action Steps: Computed Diversion & Hospital Alert */}
         <div className="space-y-1.5 pt-1">
-          {/* Step 2: Traffic Diversion */}
-          <div 
-            onClick={onDivert}
+          <div
+            onClick={() => onDivert && onDivert(currentIncident.id)}
             className="p-2 rounded border cursor-pointer transition-all flex items-center justify-between bg-[#f0fdf4] border-[#86efac] text-[#14532d] hover:bg-[#dcfce7]"
           >
             <div className="flex items-center gap-2.5">
@@ -227,18 +235,17 @@ const IncidentResponsePanel = ({
               </div>
               <div>
                 <div className="font-bold text-[11px] leading-tight">
-                  BROADCAST TRAFFIC DIVERSION
+                  COMPUTE & PLOT TRAFFIC DIVERSION
                 </div>
                 <div className="text-[10px] text-[#5c6370] font-sans">
-                  Reroute arterial traffic around {currentIncident.road}
+                  Run OSM Dijkstra bypass avoiding {currentIncident.road}
                 </div>
               </div>
             </div>
             <RiArrowRightLine className="text-[#15803d]" />
           </div>
 
-          {/* Step 3: Hospital Notification */}
-          <div 
+          <div
             onClick={handleHospitalClick}
             className={`p-2 rounded border cursor-pointer transition-all flex items-center justify-between ${
               hospitalNotified
@@ -262,9 +269,9 @@ const IncidentResponsePanel = ({
                   )}
                 </div>
                 <div className="text-[10px] text-[#5c6370] font-sans">
-                  {hospitalNotified 
-                    ? 'Emergency Bay 3 Reserved · Green Corridor Signal Active'
-                    : 'Click to transmit patient metadata & reserve trauma bay'}
+                  {hospitalNotified
+                    ? 'Bay 3 Reserved · Recorded in backend state'
+                    : 'Click to reserve bay in backend state'}
                 </div>
               </div>
             </div>
@@ -282,11 +289,11 @@ const IncidentResponsePanel = ({
           <ul className="text-[10px] font-mono text-[#4a505c] space-y-1 pl-1">
             <li className="flex items-start gap-1.5">
               <span className="text-[#c92a2a]">•</span>
-              <span>Incident Confidence: <strong className="text-[#14171a]">RF {currentIncident.ml_metadata?.rf_confidence || 88}%</strong></span>
+              <span>RF Severity Probability: <strong className="text-[#14171a]">{currentIncident.ml_metadata?.rf_confidence ?? 0}%</strong></span>
             </li>
             <li className="flex items-start gap-1.5">
               <span className="text-[#d97706]">•</span>
-              <span>15m Speed Forecast: <strong className="text-[#14171a]">{currentIncident.ml_metadata?.predicted_speed_15m || 22} km/h (Congestion imminent)</strong></span>
+              <span>LSTM 15m Speed Forecast: <strong className="text-[#14171a]">{currentIncident.ml_metadata?.predicted_speed_15m ?? 35} km/h</strong></span>
             </li>
             <li className="flex items-start gap-1.5">
               <span className="text-[#0284c7]">•</span>
@@ -294,7 +301,7 @@ const IncidentResponsePanel = ({
             </li>
             <li className="flex items-start gap-1.5">
               <span className="text-[#15803d]">•</span>
-              <span>Route dynamically penalized by weather friction & predicted traffic</span>
+              <span>OSM Graph penalizes incident radius + Open-Meteo rain friction</span>
             </li>
           </ul>
         </div>
@@ -304,8 +311,8 @@ const IncidentResponsePanel = ({
       <div className="p-3 border-t border-[#dad7cb] bg-[#f4f3ee] space-y-2">
         <div className="flex items-center justify-between text-xs font-mono">
           <div>
-            <div className="text-[9px] uppercase text-[#666d7a]">ML CONFIDENCE</div>
-            <div className="text-base font-bold text-[#14171a]">{currentIncident.ml_metadata?.rf_confidence || 92}%</div>
+            <div className="text-[9px] uppercase text-[#666d7a]">RF CONFIDENCE</div>
+            <div className="text-base font-bold text-[#14171a]">{currentIncident.ml_metadata?.rf_confidence ?? 0}%</div>
           </div>
 
           <div className="border-l border-[#d2cfc3] pl-3">
@@ -319,7 +326,6 @@ const IncidentResponsePanel = ({
           </div>
         </div>
 
-        {/* View Forensic Incident Dossier Button */}
         <button
           onClick={() => onOpenAudit && onOpenAudit(currentIncident, selectedAmbulance)}
           className="w-full py-1.5 px-2 bg-[#14171a] hover:bg-[#333842] text-white text-[10px] font-mono font-bold rounded flex items-center justify-center gap-1.5 transition-all shadow-sm"

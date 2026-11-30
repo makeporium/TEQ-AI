@@ -38,5 +38,12 @@ All datasets/**/*.tar.gz
 __pycache__/
 *.pyc
 *.pyo
+.env
 data/*.db
 data/*.jsonl
+data/kafka-kraft-logs/
+data/spark_checkpoints/
+data/ivy_cache/
+tools/downloads/
+tools/kafka/
+tools/hadoop-win/classes/

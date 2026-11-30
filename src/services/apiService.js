@@ -72,7 +72,7 @@ export const apiService = {
       const res = await request('/api/stream-metrics');
       const data = await res.json();
       return data.metrics || null;
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -82,7 +82,7 @@ export const apiService = {
     try {
       const res = await request(`/api/kafka/latest-payload?topic=${encodeURIComponent(topic)}`);
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -92,7 +92,7 @@ export const apiService = {
     try {
       const res = await request('/api/weather/current');
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -102,7 +102,7 @@ export const apiService = {
     try {
       const res = await request(`/api/incidents/history?limit=${limit}`);
       return await res.json();
-    } catch (err) {
+    } catch {
       return null;
     }
   },
@@ -119,6 +119,68 @@ export const apiService = {
       body: JSON.stringify({ video_name: videoName })
     });
     return await res.json();
+  },
+
+  async controlCctvPlayback(payload) {
+    const res = await request('/api/cctv/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  },
+
+  async getCctvCurrent() {
+    try {
+      const res = await request('/api/cctv/current');
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  async triggerDiversion(incidentId = null) {
+    try {
+      const res = await request('/api/diversion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ incident_id: incidentId })
+      });
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  async notifyHospital(incidentId, hospitalName = 'AIIMS Trauma Centre') {
+    try {
+      const res = await request(`/api/incidents/${encodeURIComponent(incidentId)}/notify-hospital`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hospital_name: hospitalName })
+      });
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  async getIntersectionState() {
+    try {
+      const res = await request('/api/intersection/state');
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  async getFullStreamStatus() {
+    try {
+      const res = await request('/api/stream-metrics');
+      return await res.json();
+    } catch {
+      return null;
+    }
   },
 
   async reportCitizenIncident(payload) {

@@ -1,16 +1,24 @@
-"""Optional real Apache Kafka producer and consumer for CityPulse.
+"""Real Apache Kafka producer and consumer bridge for CityPulse.
 
-The app remains usable without a broker. Set KAFKA_ENABLED=true only after the
-broker in kafka/docker-compose.yml is running. In that mode the bridge exposes
-actual topic, partition, and offset metadata instead of fabricated values.
+When KAFKA_ENABLED=true and a broker is reachable at KAFKA_BOOTSTRAP_SERVERS,
+the backend publishes telemetry across all 6 pipeline topics and consumes real
+records back with actual Kafka partition, offset, and timestamp metadata.
 """
 
 import asyncio
 import json
 import os
-from typing import Awaitable, Callable
+import time
+from typing import Awaitable, Callable, Dict, Any
 
-TOPICS = ["cctv-events", "weather-events", "fused-events"]
+TOPICS = [
+    "cctv-events",
+    "gps-events",
+    "weather-events",
+    "sensor-events",
+    "audio-events",
+    "fused-events",
+]
 
 
 class KafkaBridge:
@@ -21,27 +29,60 @@ class KafkaBridge:
         self._producer = None
         self._consumer = None
         self._running = False
+        self.messages_published = 0
+        self.messages_consumed = 0
+        self.last_error: str | None = None
+        self.topic_offsets: Dict[str, Dict[str, Any]] = {}
+
+    def _ensure_topics(self) -> None:
+        """Create pipeline topics in KRaft Kafka if missing so Spark/Consumer never wait on unknown topics."""
+        try:
+            from kafka.admin import KafkaAdminClient, NewTopic
+            admin = KafkaAdminClient(bootstrap_servers=[self.bootstrap_servers], request_timeout_ms=5000)
+            existing = set(admin.list_topics())
+            missing = [NewTopic(name=t, num_partitions=1, replication_factor=1) for t in TOPICS if t not in existing]
+            if missing:
+                admin.create_topics(new_topics=missing, validate_only=False)
+                print(f"[+] Created missing Kafka topics: {[t.name for t in missing]}")
+            admin.close()
+        except Exception as exc:
+            # auto.create.topics.enable handles creation on produce if admin skips
+            print(f"[*] Kafka topic pre-creation check note: {exc}")
 
     def publish(self, topic: str, key: str, payload: dict) -> bool:
-        """Publish one validated JSON event. Returns False when broker mode is off."""
+        """Publish one JSON event to Kafka. Returns False when broker mode is off/unreachable."""
         if not self.enabled:
             return False
         try:
             from kafka import KafkaProducer
             if self._producer is None:
+                self._ensure_topics()
                 self._producer = KafkaProducer(
                     bootstrap_servers=[self.bootstrap_servers],
                     value_serializer=lambda value: json.dumps(value).encode("utf-8"),
                     key_serializer=lambda value: value.encode("utf-8"),
                     request_timeout_ms=5000,
                 )
-            self._producer.send(topic, key=key, value=payload)
-            self._producer.flush(timeout=5)
+            fut = self._producer.send(topic, key=key, value=payload)
+            rec_meta = fut.get(timeout=5)
+            self.messages_published += 1
+            self.topic_offsets[topic] = {
+                "partition": rec_meta.partition,
+                "offset": rec_meta.offset,
+            }
             self.connected = True
+            self.last_error = None
             return True
         except Exception as exc:
             self.connected = False
-            print(f"[!] Kafka publish unavailable: {exc}")
+            self.last_error = str(exc)
+            print(f"[!] Kafka publish unavailable ({topic}): {exc}")
+            if self._producer:
+                try:
+                    self._producer.close(timeout=1)
+                except Exception:
+                    pass
+                self._producer = None
             return False
 
     async def consume(
@@ -56,45 +97,64 @@ class KafkaBridge:
         await asyncio.to_thread(self._consume_forever, loop, handler)
 
     def _consume_forever(self, loop, handler) -> None:
-        try:
-            from kafka import KafkaConsumer
-            self._consumer = KafkaConsumer(
-                *TOPICS,
-                bootstrap_servers=[self.bootstrap_servers],
-                group_id=os.getenv("KAFKA_GROUP_ID", "citypulse-backend-v1"),
-                auto_offset_reset="latest",
-                enable_auto_commit=True,
-                value_deserializer=lambda raw: json.loads(raw.decode("utf-8")),
-                consumer_timeout_ms=1000,
-            )
-            self.connected = True
-            print(f"[+] Kafka consumer connected to {self.bootstrap_servers}")
-            while self._running:
-                for record in self._consumer:
-                    metadata = {
-                        "transport": "apache_kafka",
-                        "kafka_connected": True,
-                        "partition": record.partition,
-                        "offset": record.offset,
-                        "timestamp": record.timestamp,
-                    }
-                    asyncio.run_coroutine_threadsafe(
-                        handler(record.topic, record.value, metadata), loop
-                    )
-        except Exception as exc:
-            self.connected = False
-            print(f"[!] Kafka consumer unavailable: {exc}")
-        finally:
-            if self._consumer:
-                self._consumer.close()
-            self._consumer = None
+        while self._running:
+            try:
+                from kafka import KafkaConsumer
+                self._ensure_topics()
+                self._consumer = KafkaConsumer(
+                    *TOPICS,
+                    bootstrap_servers=[self.bootstrap_servers],
+                    group_id=os.getenv("KAFKA_GROUP_ID", "citypulse-backend-v2"),
+                    auto_offset_reset="latest",
+                    enable_auto_commit=True,
+                    value_deserializer=lambda raw: json.loads(raw.decode("utf-8")),
+                    consumer_timeout_ms=1000,
+                )
+                self.connected = True
+                self.last_error = None
+                print(f"[+] Kafka consumer connected to {self.bootstrap_servers} subscribed to {TOPICS}")
+                while self._running:
+                    for record in self._consumer:
+                        if not self._running:
+                            break
+                        self.messages_consumed += 1
+                        metadata = {
+                            "transport": "apache_kafka",
+                            "kafka_connected": True,
+                            "partition": record.partition,
+                            "offset": record.offset,
+                            "broker_timestamp_ms": record.timestamp,
+                        }
+                        asyncio.run_coroutine_threadsafe(
+                            handler(record.topic, record.value, metadata), loop
+                        )
+            except Exception as exc:
+                self.connected = False
+                self.last_error = str(exc)
+                print(f"[!] Kafka consumer reconnect in 3s: {exc}")
+                time.sleep(3)
+            finally:
+                if self._consumer:
+                    try:
+                        self._consumer.close()
+                    except Exception:
+                        pass
+                    self._consumer = None
 
     def stop(self) -> None:
         self._running = False
         if self._producer:
-            self._producer.close()
+            try:
+                self._producer.close(timeout=2)
+            except Exception:
+                pass
+            self._producer = None
         if self._consumer:
-            self._consumer.close()
+            try:
+                self._consumer.close()
+            except Exception:
+                pass
+            self._consumer = None
 
 
 kafka_bridge = KafkaBridge()

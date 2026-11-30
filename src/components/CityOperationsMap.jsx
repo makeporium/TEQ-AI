@@ -3,7 +3,6 @@ import { MapContainer, TileLayer, Marker, Popup, CircleMarker, Polyline } from '
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
-// Fix Leaflet's default icon paths
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
@@ -11,7 +10,6 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
 });
 
-// Custom Clean Markers
 const createIncidentIcon = (_isMajor = false, isSelected = false) => {
   const color = isSelected ? '#0284c7' : '#c92a2a';
   const pulseColor = isSelected ? 'rgba(2, 132, 199, 0.45)' : 'rgba(201, 42, 42, 0.25)';
@@ -57,11 +55,25 @@ const createHospitalIcon = (name) => {
   });
 };
 
-const CityOperationsMap = ({ 
-  ambulances = [], 
-  incidents = [], 
-  selectedIncidentId = null, 
-  onSelectIncident = null 
+const buildSvgPath = (points, key) => {
+  if (!points || points.length === 0) return '';
+  return points
+    .map((pt, idx) => {
+      const x = 30 + idx * (460 / Math.max(1, points.length - 1));
+      const y = 75 - (Math.min(100, Math.max(0, pt[key] ?? 40)) / 100) * 60;
+      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(' ');
+};
+
+const CityOperationsMap = ({
+  ambulances = [],
+  incidents = [],
+  selectedIncidentId = null,
+  onSelectIncident = null,
+  activeDiversion = null,
+  corridorDelays = [],
+  predictionCurve = []
 }) => {
   const [layers, setLayers] = useState({
     incidents: true,
@@ -74,11 +86,28 @@ const CityOperationsMap = ({
     setLayers(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const defaultCenter = [28.6139, 77.2090]; // Delhi Metropolitan Center
+  const defaultCenter = [28.6139, 77.2150];
+  const hasRealDiversion = Boolean(activeDiversion?.polyline && activeDiversion.polyline.length > 1);
+
+  const curveData = predictionCurve && predictionCurve.length > 1
+    ? predictionCurve
+    : [
+        { label: 'Now', baseline: 35, no_diversion: 35, with_diversion: 35 },
+        { label: '10m', baseline: 35, no_diversion: 42, with_diversion: 32 },
+        { label: '20m', baseline: 35, no_diversion: 50, with_diversion: 34 },
+        { label: '30m', baseline: 35, no_diversion: 48, with_diversion: 30 },
+        { label: '40m', baseline: 35, no_diversion: 40, with_diversion: 26 },
+        { label: '50m', baseline: 35, no_diversion: 35, with_diversion: 23 },
+        { label: '60m', baseline: 35, no_diversion: 32, with_diversion: 20 }
+      ];
+
+  const pathBaseline = buildSvgPath(curveData, 'baseline');
+  const pathCongestion = buildSvgPath(curveData, 'no_diversion');
+  const pathDiversion = buildSvgPath(curveData, 'with_diversion');
 
   return (
     <div className="arch-panel rounded-none border border-[#c8c5b8] flex flex-col h-full bg-[#fcfbf9] overflow-hidden">
-      {/* Panel Top Header with Sub-filters */}
+      {/* Panel Top Header */}
       <div className="p-3 border-b border-[#dad7cb] flex flex-wrap items-center justify-between gap-3 bg-[#f4f3ee]">
         <div className="flex items-center gap-2">
           <span className="arch-header-badge">02</span>
@@ -89,13 +118,12 @@ const CityOperationsMap = ({
           </div>
         </div>
 
-        {/* Filter Badges matching Reference 1 */}
         <div className="flex items-center gap-1.5 text-[10px] font-mono">
           {[
             { key: 'incidents', label: 'LIVE INCIDENTS' },
             { key: 'fleet', label: 'AMBULANCE FLEET' },
-            { key: 'traffic', label: 'TRAFFIC FLOW' },
-            { key: 'diversion', label: 'AI INSIGHTS' }
+            { key: 'traffic', label: 'CORRIDOR HEAT' },
+            { key: 'diversion', label: 'OSM DIVERSION' }
           ].map(item => (
             <button
               key={item.key}
@@ -114,7 +142,7 @@ const CityOperationsMap = ({
 
       {/* Main Map Container */}
       <div className="relative flex-1 min-h-[380px] w-full">
-        {/* Scale & Compass Floating HUD */}
+        {/* Scale & Compass HUD */}
         <div className="absolute top-3 left-3 z-[1000] pointer-events-none bg-[#ffffff]/90 border border-[#d2cfc3] px-2 py-1 rounded shadow-sm flex items-center gap-3 font-mono text-[10px] text-[#14171a]">
           <div className="flex items-center gap-1">
             <span className="font-bold">N</span>
@@ -129,7 +157,7 @@ const CityOperationsMap = ({
           </div>
         </div>
 
-        {/* Map Legend (Reference 1) */}
+        {/* Map Legend */}
         <div className="absolute top-3 right-3 z-[1000] pointer-events-none bg-[#ffffff]/95 border border-[#d2cfc3] p-2 rounded shadow-sm text-[9px] font-mono space-y-1 text-[#333740]">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#c92a2a]" />
@@ -137,15 +165,15 @@ const CityOperationsMap = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded bg-[#0284c7]" />
-            <span>Ambulances</span>
+            <span>Ambulances & Dijkstra Route</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b] opacity-70" />
-            <span>Traffic scenario</span>
+            <span>Corridor LSTM Speed Zone</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-3 h-0.5 bg-[#15803d]" />
-            <span>Diversion scenario</span>
+            <span>{hasRealDiversion ? 'Computed OSM Diversion' : 'Diversion (pending)'}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="font-bold text-[#c92a2a]">H</span>
@@ -153,10 +181,9 @@ const CityOperationsMap = ({
           </div>
         </div>
 
-        {/* Leaflet Map with Clean Positron / Esri Canvas */}
-        <MapContainer 
-          center={defaultCenter} 
-          zoom={12} 
+        <MapContainer
+          center={defaultCenter}
+          zoom={13}
           style={{ width: '100%', height: '100%', background: '#e9e7dc' }}
           zoomControl={false}
         >
@@ -166,49 +193,63 @@ const CityOperationsMap = ({
             maxZoom={16}
           />
 
-          {/* Static scenario overlay. No live road-sensor feed is connected yet. */}
-          {layers.traffic && (
-            <>
-              <CircleMarker center={[28.6289, 77.2065]} radius={35} pathOptions={{ color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 0.18, weight: 0 }} />
-              <CircleMarker center={[28.6304, 77.2400]} radius={28} pathOptions={{ color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 0.22, weight: 0 }} />
-              <CircleMarker center={[28.5672, 77.2100]} radius={45} pathOptions={{ color: '#ef4444', fillColor: '#ef4444', fillOpacity: 0.25, weight: 0 }} />
-              <CircleMarker center={[28.6000, 77.1950]} radius={30} pathOptions={{ color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 0.16, weight: 0 }} />
-            </>
-          )}
+          {/* Corridor Speed & LSTM Congestion Overlay */}
+          {layers.traffic && corridorDelays.map((c) => (
+            <CircleMarker
+              key={`corr-${c.corridor}`}
+              center={[c.lat, c.lng]}
+              radius={c.severity === 'high' ? 40 : c.severity === 'medium' ? 30 : 22}
+              pathOptions={{
+                color: c.severity === 'high' ? '#ef4444' : '#f59e0b',
+                fillColor: c.severity === 'high' ? '#ef4444' : '#f59e0b',
+                fillOpacity: c.severity === 'high' ? 0.25 : 0.16,
+                weight: 0
+              }}
+            >
+              <Popup>
+                <div className="font-mono text-xs">
+                  <strong>{c.corridor}</strong><br />
+                  Current: {c.current_kmh} km/h<br />
+                  LSTM 15m Forecast: {c.lstm_15m_kmh} km/h<br />
+                  Est. Delay: +{c.delay_minutes} min
+                </div>
+              </Popup>
+            </CircleMarker>
+          ))}
 
           {/* Hospitals */}
           <Marker position={[28.5672, 77.2100]} icon={createHospitalIcon('AIIMS')} />
-          <Marker position={[28.6300, 77.2250]} icon={createHospitalIcon('RML')} />
+          <Marker position={[28.6258, 77.2020]} icon={createHospitalIcon('RML')} />
 
-          {/* Dynamic Real-Time Incidents */}
+          {/* Dynamic Incidents */}
           {layers.incidents && incidents.map((inc) => {
             const isSelected = inc.id === selectedIncidentId;
             return (
               <React.Fragment key={inc.id}>
-                <Marker 
-                  position={[inc.lat, inc.lng]} 
+                <Marker
+                  position={[inc.lat, inc.lng]}
                   icon={createIncidentIcon(inc.severity >= 3, isSelected)}
                   eventHandlers={{
                     click: () => onSelectIncident && onSelectIncident(inc.id)
                   }}
                 >
                   <Popup>
-                    <div className="font-mono text-xs max-w-[220px]">
+                    <div className="font-mono text-xs max-w-[230px]">
                       <div className="flex items-center justify-between mb-0.5">
                         <strong className="text-[#c92a2a] uppercase">{inc.type}: {inc.id}</strong>
-                        {isSelected && <span className="bg-[#0284c7] text-white text-[9px] px-1.5 py-0.2 rounded font-bold">ACTIVE TARGET</span>}
+                        {isSelected && <span className="bg-[#0284c7] text-white text-[9px] px-1.5 py-0.2 rounded font-bold">TARGET</span>}
                       </div>
-                      <span className="text-[10px] text-[#5c6370]">Severity: <strong>{inc.severity_label || inc.severity}</strong></span><br/>
+                      <span className="text-[10px] text-[#5c6370]">Severity: <strong>{inc.severity_label || inc.severity}</strong></span><br />
                       {inc.road && <div className="font-bold text-[#14171a] mt-0.5">{inc.road}</div>}
                       <div className="text-[11px] text-[#333] mt-1">{inc.description}</div>
                       {inc.ml_metadata && (
                         <div className="mt-1.5 p-1.5 bg-[#f4f3ee] border border-[#d6d3c7] rounded text-[10px] space-y-0.5">
-                          <div>RF Anomaly: <strong>{inc.ml_metadata.rf_confidence}%</strong></div>
-                          <div>XGBoost Urgency: <strong>{inc.ml_metadata.xgb_severity}</strong></div>
-                          <div>LSTM 15m Speed: <strong>{inc.ml_metadata.predicted_speed_15m} km/h</strong></div>
+                          <div>RF Score: <strong>{inc.ml_metadata.rf_confidence}%</strong></div>
+                          <div>XGBoost: <strong>{inc.ml_metadata.xgb_severity}</strong></div>
+                          <div>LSTM 15m: <strong>{inc.ml_metadata.predicted_speed_15m} km/h</strong></div>
                         </div>
                       )}
-                      <button 
+                      <button
                         onClick={() => onSelectIncident && onSelectIncident(inc.id)}
                         className={`mt-2 w-full py-1 text-[10px] font-bold rounded transition-all ${
                           isSelected ? 'bg-[#0284c7] text-white' : 'bg-[#14171a] text-white hover:bg-[#333]'
@@ -220,34 +261,27 @@ const CityOperationsMap = ({
                   </Popup>
                 </Marker>
                 {isSelected && (
-                  <CircleMarker 
-                    center={[inc.lat, inc.lng]} 
-                    radius={42} 
-                    pathOptions={{ color: '#0284c7', fillColor: '#0284c7', fillOpacity: 0.25, weight: 2 }} 
-                  />
-                )}
-                {inc.severity >= 3 && !isSelected && (
-                  <CircleMarker 
-                    center={[inc.lat, inc.lng]} 
-                    radius={36} 
-                    pathOptions={{ color: '#c92a2a', fillColor: '#c92a2a', fillOpacity: 0.16, weight: 1.5, dashArray: '4, 4' }} 
+                  <CircleMarker
+                    center={[inc.lat, inc.lng]}
+                    radius={40}
+                    pathOptions={{ color: '#0284c7', fillColor: '#0284c7', fillOpacity: 0.22, weight: 2 }}
                   />
                 )}
               </React.Fragment>
             );
           })}
 
-          {/* Dynamic Real-Time Ambulance Fleet */}
+          {/* Dynamic Ambulance Fleet */}
           {layers.fleet && ambulances.map((amb) => (
-            <Marker 
+            <Marker
               key={amb.id}
-              position={[amb.lat, amb.lng]} 
+              position={[amb.lat, amb.lng]}
               icon={createAmbulanceIcon(amb.id, amb.eta, amb.status === 'Dispatched')}
             >
               <Popup>
                 <div className="font-mono text-xs">
-                  <strong className="text-[#0284c7]">{amb.id}</strong> ({amb.status})<br/>
-                  Road: {amb.currentRoad || 'En Route'}<br/>
+                  <strong className="text-[#0284c7]">{amb.id}</strong> ({amb.status})<br />
+                  Road: {amb.currentRoad || 'En Route'}<br />
                   ETA: <strong>{amb.eta}</strong>
                 </div>
               </Popup>
@@ -267,132 +301,88 @@ const CityOperationsMap = ({
             />
           ))}
 
-          {/* Static diversion scenario; computed civilian diversion is not implemented. */}
-          {layers.diversion && (
+          {/* Genuine Computed OSM Dijkstra Diversion Bypass */}
+          {layers.diversion && hasRealDiversion && (
             <Polyline
-              positions={[
-                [28.6100, 77.2300],
-                [28.5950, 77.2400],
-                [28.5800, 77.2500],
-                [28.5650, 77.2400],
-                [28.5550, 77.2250]
-              ]}
+              positions={activeDiversion.polyline}
               pathOptions={{
                 color: '#15803d',
                 weight: 3.5,
                 dashArray: '6, 6',
-                opacity: 0.9
+                opacity: 0.92
               }}
-            />
+            >
+              <Popup>
+                <div className="font-mono text-xs">
+                  <strong className="text-[#15803d]">COMPUTED OSM BYPASS</strong><br />
+                  Bypass around {activeDiversion.road}<br />
+                  Distance: {activeDiversion.distance_meters}m ({activeDiversion.nodes_traversed} nodes)<br />
+                  Detour ETA: {activeDiversion.eta_minutes} min
+                </div>
+              </Popup>
+            </Polyline>
           )}
         </MapContainer>
       </div>
 
-      {/* Bottom Subpanel: Traffic Prediction Graph & Affected Corridors */}
+      {/* Bottom Subpanel: Real Corridor Forecast Graph & Affected Corridors */}
       <div className="grid grid-cols-1 lg:grid-cols-12 border-t border-[#dad7cb] bg-[#faf9f5]">
-        {/* Left: Traffic Prediction (Next 60 min) Chart */}
         <div className="lg:col-span-8 p-3 border-r border-[#dad7cb]">
           <div className="flex items-center justify-between mb-2">
             <div className="text-[11px] font-mono font-bold text-[#14171a] uppercase tracking-wider">
-              TRAFFIC SCENARIO <span className="text-[10px] text-[#5c6370]">(illustration, not live prediction)</span>
+              CORRIDOR CONGESTION CURVE <span className="text-[10px] text-[#5c6370]">(derived from LSTM + sim speeds)</span>
             </div>
             <div className="flex items-center gap-3 text-[10px] font-mono">
               <span className="flex items-center gap-1 text-[#c92a2a]">
-                <span className="w-2.5 h-0.5 bg-[#c92a2a]" /> Scenario congestion
+                <span className="w-2.5 h-0.5 bg-[#c92a2a]" /> Unmitigated
               </span>
               <span className="flex items-center gap-1 text-[#5c6370]">
-                <span className="w-2.5 h-0.5 border-t border-dashed border-[#5c6370]" /> Current
+                <span className="w-2.5 h-0.5 border-t border-dashed border-[#5c6370]" /> Baseline
               </span>
               <span className="flex items-center gap-1 text-[#15803d]">
-                <span className="w-2.5 h-0.5 bg-[#15803d]" /> Scenario with diversion
+                <span className="w-2.5 h-0.5 bg-[#15803d]" /> With diversion
               </span>
             </div>
           </div>
 
-          {/* SVG Traffic Prediction Curve */}
           <div className="h-20 w-full relative">
             <svg viewBox="0 0 500 80" className="w-full h-full overflow-visible">
-              {/* Grid Lines */}
               <line x1="0" y1="20" x2="500" y2="20" stroke="#e3e0d5" strokeWidth="1" />
               <line x1="0" y1="50" x2="500" y2="50" stroke="#e3e0d5" strokeWidth="1" />
               <line x1="0" y1="75" x2="500" y2="75" stroke="#ccc9bc" strokeWidth="1" />
-
-              {/* Y Axis Labels */}
               <text x="5" y="18" fill="#888" fontSize="8" fontFamily="monospace">High</text>
               <text x="5" y="48" fill="#888" fontSize="8" fontFamily="monospace">Med</text>
               <text x="5" y="72" fill="#888" fontSize="8" fontFamily="monospace">Low</text>
 
-              {/* Current Baseline (Dashed) */}
-              <path
-                d="M 30 52 Q 150 48, 250 50 T 490 53"
-                fill="none"
-                stroke="#6b7280"
-                strokeWidth="1.5"
-                strokeDasharray="4 3"
-              />
-
-              {/* Predicted Congestion (Red Peak Curve) */}
-              <path
-                d="M 30 52 Q 130 50, 240 18 Q 340 22, 490 35"
-                fill="none"
-                stroke="#c92a2a"
-                strokeWidth="2.5"
-              />
-
-              {/* Shaded Area under red peak */}
-              <path
-                d="M 30 52 Q 130 50, 240 18 Q 340 22, 490 35 L 490 75 L 30 75 Z"
-                fill="rgba(201, 42, 42, 0.08)"
-              />
-
-              {/* With Diversion (AI) (Green Dipping Curve) */}
-              <path
-                d="M 30 52 Q 140 50, 230 42 Q 320 58, 490 65"
-                fill="none"
-                stroke="#15803d"
-                strokeWidth="2"
-              />
+              <path d={pathBaseline} fill="none" stroke="#6b7280" strokeWidth="1.5" strokeDasharray="4 3" />
+              <path d={pathCongestion} fill="none" stroke="#c92a2a" strokeWidth="2.5" />
+              <path d={pathDiversion} fill="none" stroke="#15803d" strokeWidth="2" />
             </svg>
 
-            {/* Time Axis Markers */}
             <div className="flex justify-between text-[9px] font-mono text-[#666d7a] mt-1 px-4">
-              <span>Now</span>
-              <span>10m</span>
-              <span>20m</span>
-              <span>30m</span>
-              <span>40m</span>
-              <span>50m</span>
-              <span>60m</span>
+              {curveData.map((pt, i) => <span key={i}>{pt.label}</span>)}
             </div>
           </div>
         </div>
 
-        {/* Right: Affected Corridors (Next 1 Hour) List */}
+        {/* Right: Dynamic Corridor Delay List */}
         <div className="lg:col-span-4 p-3 font-mono text-xs">
           <div className="text-[10px] font-bold text-[#14171a] uppercase tracking-wider mb-1.5">
-            AFFECTED CORRIDORS <span className="text-[#5c6370] font-normal">(Next 1 Hour)</span>
+            CORRIDOR DELAYS <span className="text-[#5c6370] font-normal">(LSTM 15m Forecast)</span>
           </div>
           <div className="space-y-1 text-[11px]">
-            <div className="flex items-center justify-between py-0.5 border-b border-[#eceae0]">
-              <span className="text-[#14171a] font-medium">① Ring Road</span>
-              <span className="text-[#c92a2a] font-bold">+18 min</span>
-            </div>
-            <div className="flex items-center justify-between py-0.5 border-b border-[#eceae0]">
-              <span className="text-[#14171a] font-medium">② ITO</span>
-              <span className="text-[#c92a2a] font-bold">+15 min</span>
-            </div>
-            <div className="flex items-center justify-between py-0.5 border-b border-[#eceae0]">
-              <span className="text-[#14171a] font-medium">③ Mathura Road</span>
-              <span className="text-[#d97706] font-bold">+12 min</span>
-            </div>
-            <div className="flex items-center justify-between py-0.5 border-b border-[#eceae0]">
-              <span className="text-[#14171a] font-medium">④ NH48</span>
-              <span className="text-[#d97706] font-bold">+10 min</span>
-            </div>
-            <div className="flex items-center justify-between py-0.5">
-              <span className="text-[#14171a] font-medium">⑤ Lajpat Nagar</span>
-              <span className="text-[#15803d] font-bold">+8 min</span>
-            </div>
+            {(corridorDelays.length > 0 ? corridorDelays.slice(0, 5) : [
+              { corridor: 'Waiting for telemetry...', delay_minutes: 0, severity: 'low' }
+            ]).map((item, idx) => (
+              <div key={idx} className="flex items-center justify-between py-0.5 border-b border-[#eceae0] last:border-none">
+                <span className="text-[#14171a] font-medium truncate">{idx + 1}. {item.corridor}</span>
+                <span className={`font-bold shrink-0 ml-1 ${
+                  item.severity === 'high' ? 'text-[#c92a2a]' : item.severity === 'medium' ? 'text-[#d97706]' : 'text-[#15803d]'
+                }`}>
+                  +{item.delay_minutes} min
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>

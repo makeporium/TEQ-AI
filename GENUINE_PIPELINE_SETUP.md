@@ -1,70 +1,61 @@
-# Running the Genuine Kafka and Spark Pipeline
+# Running the Genuine Kafka & Spark Pipeline (Native Windows / KRaft)
 
-## What this enables
-
-With the broker and Spark job running, the path becomes:
+## End-to-End Architecture
 
 ```text
-recorded CCTV replay + live weather
-  -> Kafka cctv-events and weather-events
-  -> Spark joins them and writes fused-events
-  -> FastAPI Kafka consumer
-  -> SQLite, WebSocket, React dashboard
+Recorded CCTV Replay (YOLOv8n) + Live Open-Meteo Weather + Corridor Speed Sensors + Acoustic Telemetry
+  -> Apache Kafka 4.1.2 KRaft (cctv-events, weather-events, sensor-events, audio-events, gps-events)
+  -> Apache Spark 4.3.0 Structured Streaming (15s->2s epoch-bucket 4-stream join + MLlib VectorAssembler)
+  -> Apache Kafka topic: fused-events
+  -> FastAPI Kafka consumer (Random Forest, XGBoost SMOTE, PyTorch LSTM, TF-IDF NLP + OSM Dijkstra)
+  -> SQLite history + WebSocket push -> React Dashboard & Tab 04 Video AI Inspector
 ```
 
-The input is still recorded CCTV replay, not a real city camera. The output is still a possible collision that requires human review. Those limits remain visible in the dashboard.
+Source disclosures remain explicitly shown across the UI and API:
+- CCTV: recorded `.mp4` replay (`RoadAccidents` / `Normal Traffic`)
+- Weather: live Open-Meteo API for New Delhi (with cached fallback)
+- Ambulance GPS, corridor loop speeds, and acoustic dB telemetry: synchronized simulator feeds
+- ML severity/collision candidates flagged by YOLO overlap require operator confirmation
 
-## Requirements
+## Runtime Prerequisites
 
-1. Docker Desktop must be installed, running, and allowed to use Linux containers.
-2. Java 17 or 21 is recommended for Spark. This computer has Java 24, which did not complete a local Spark smoke test, so install an LTS JDK before relying on Spark here.
-3. Run `python -m pip install -r requirements.txt` once. Kafka Python and PySpark are included.
+- **Python 3.12** with packages in `requirements.txt` (`pyspark`, `kafka-python-ng`, `ultralytics`, `osmnx`, `fastapi`, etc.)
+- **JDK 24** (`C:\Program Files\Java\jdk-24`, configured automatically by the launchers even if OS `JAVA_HOME` points elsewhere)
+- **Apache Kafka 4.1.2** extracted under `tools/kafka/` (KRaft mode — no ZooKeeper or Docker Desktop required)
+- **Pure-JVM Windows Hadoop Shim** prebuilt at `tools/hadoop-win/citypulse-winfs.jar` so Spark streaming checkpoints run cleanly without `winutils.exe`
 
-## Terminal 1 - Start Kafka
+## One-Click Start (Windows)
 
+Run `START_SYSTEM.bat` to open all 4 services in separate terminal tabs:
+1. `python kafka\run_local_kafka.py` — formats standalone KRaft storage once (`data/kafka-kraft-logs`) and launches Kafka 4.1.2 on port `9092` (invoking `java.exe -cp tools/kafka/libs/*` directly to avoid Windows CMD's 8191-char `kafka-run-class.bat` limit)
+2. `python spark\streaming_feature_join.py` — joins `cctv-events`, `weather-events`, `sensor-events`, and `audio-events`, assembles 8-feature MLlib vectors, and writes to `fused-events` every 3 seconds
+3. `python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000` — reads `.env` (`KAFKA_ENABLED=true`, `SPARK_ENABLED=true`), runs YOLOv8n + ML inference + OSM Dijkstra routing
+4. `npm run dev` — starts Vite React UI on `http://localhost:5173/`
+
+## Manual Terminal Startup
+
+### Terminal 1 — Apache Kafka 4.1.2 KRaft Broker
 ```powershell
-docker compose -f kafka/docker-compose.yml up -d
+python kafka\run_local_kafka.py
 ```
 
-Wait until Kafka is running. Kafdrop should then be available at `http://localhost:9000`.
-
-## Terminal 2 - Start Spark
-
-For the installed PySpark 4.3 runtime, use the matching Kafka connector:
-
+### Terminal 2 — PySpark 4.3.0 Structured Streaming Join
 ```powershell
-$sparkHome = python -c "import os, pyspark; print(os.path.dirname(pyspark.__file__))"
-& "$sparkHome\bin\spark-submit.cmd" --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 spark/streaming_feature_join.py
+python spark\streaming_feature_join.py
 ```
 
-The first run downloads the connector. It writes checkpoint data to `data/spark_checkpoints/fused_events` and publishes joined events to `fused-events`.
-
-## Terminal 3 - Start the backend in genuine mode
-
+### Terminal 3 — FastAPI Backend
 ```powershell
-$env:KAFKA_ENABLED = 'true'
-$env:KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
-$env:SPARK_ENABLED = 'true'
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-## Terminal 4 - Start the frontend
-
+### Terminal 4 — Vite Frontend
 ```powershell
-npm run dev
+npm run dev -- --port 5173
 ```
 
-## How to verify it honestly
+## Verification Checks
 
-1. Open `http://127.0.0.1:8000/api/health`. It should report `kafka_connected: true`.
-2. Open Kafdrop and confirm messages appear in `cctv-events`, `weather-events`, and `fused-events`.
-3. Open the pipeline inspector. A brokered message should show a real partition and offset, not `null`.
-4. Change the CCTV video. A qualifying heuristic event should appear as source `apache_spark_fused_event` when Spark mode is enabled.
-5. Stop the backend, let messages continue, restart it, and confirm the consumer group resumes from Kafka offsets.
-
-## If it fails
-
-- `docker` not found: install/start Docker Desktop first.
-- Spark fails before starting: install Java 17/21 and set `JAVA_HOME` to that JDK.
-- Kafka connection refused: wait for `docker compose ... up -d` to finish; check port 9092.
-- No fused messages: inspect the Spark terminal and verify the connector version matches your PySpark version.
+1. Check `http://127.0.0.1:8000/api/health`: confirm `kafka_connected: true`, `spark_connected: true`, incrementing `kafka_published`, `kafka_consumed`, and `spark_fused_count`, plus all 4 models `true`.
+2. Inspect `http://127.0.0.1:8000/api/kafka/latest-payload?topic=fused-events`: confirm `"transport": "apache_kafka"`, real `partition`, `offset`, `vector_size: 8`, and joined weather/sensor/audio/CCTV fields.
+3. Open **Tab `04 VIDEO AI & YOLO INSPECTOR`** in the UI (`http://localhost:5173/`): switch between accident and normal clips, pause/step frame-by-frame, adjust confidence/IoU sliders, toggle raw vs annotated JPEG view, and verify live bounding boxes and pairwise IoU equations.

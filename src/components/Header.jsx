@@ -1,7 +1,27 @@
 import React from 'react';
 import { RiBuilding4Line } from 'react-icons/ri';
 
-const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconnected', onOpenCitizenSos }) => {
+const Header = ({
+  activeTab,
+  setActiveTab,
+  currentTime,
+  backendStatus = 'disconnected',
+  onOpenCitizenSos,
+  incidents = [],
+  events = [],
+  streamMetrics = null
+}) => {
+  const m = streamMetrics || {};
+  const tickerItems = incidents.length > 0
+    ? incidents.slice(0, 6).map(inc => ({
+        time: inc.timestamp || 'Live',
+        text: `${inc.severity_label || inc.type} — ${inc.road} (${inc.source || 'replay'})`
+      }))
+    : events.slice(0, 6).map(e => ({
+        time: e.time || 'Live',
+        text: `${e.title}: ${e.desc}`
+      }));
+
   return (
     <header className="border-b border-[#c8c5b8] bg-[#ece9df] select-none shrink-0">
       {/* Top Masthead Bar */}
@@ -9,7 +29,7 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
         {/* Left Branding */}
         <div className="flex items-center gap-4">
           <div className="flex items-baseline gap-2">
-            <h1 
+            <h1
               className="text-3xl lg:text-4xl font-extrabold tracking-tight text-[#14171a] uppercase leading-none"
               style={{ fontFamily: "'Bebas Neue', 'Oswald', sans-serif" }}
             >
@@ -21,7 +41,7 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
           </div>
 
           <div className="hidden sm:block border-l border-[#b5b1a3] pl-3">
-            <span 
+            <span
               className="block text-[12px] font-bold tracking-wider text-[#14171a] uppercase"
               style={{ fontFamily: "'Oswald', sans-serif" }}
             >
@@ -39,9 +59,9 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
             <div className="text-[10px] font-mono text-[#666d7a] flex items-center gap-1.5">
               <span>MULTIMODAL SENSING</span>
               <span>➔</span>
-              <span>STREAM FUSION</span>
+              <span>KAFKA + SPARK FUSION</span>
               <span>➔</span>
-              <span>PREDICTIVE DIVERSION</span>
+              <span>DIJKSTRA ROUTING</span>
               <span>➔</span>
               <span className="text-[#c92a2a] font-bold">SUB-SECOND DISPATCH</span>
             </div>
@@ -49,7 +69,7 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
         </div>
 
         {/* Center / Right Metadata Telemetry */}
-        <div className="flex items-center gap-3 lg:gap-5 flex-wrap">
+        <div className="flex items-center gap-3 lg:gap-4 flex-wrap">
           {/* Clock */}
           <div className="bg-[#f7f6f2] border border-[#d2cfc3] px-3 py-1 rounded text-right">
             <div className="text-[9px] font-mono text-[#666d7a] uppercase font-semibold">
@@ -66,20 +86,26 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
               <>
                 <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#15803d]">
                   <span className="w-2 h-2 rounded-full bg-[#15803d] animate-pulse" />
-                  <span>BACKEND: LIVE (FASTAPI + WEBSOCKET)</span>
+                  <span>BACKEND: LIVE (FASTAPI + WS)</span>
                 </div>
-                <div className="text-[9px] font-mono text-[#5c6370]">
-                  4x ML INFERENCE ACTIVE · 0.8s DIJKSTRA ROUTING
+                <div className="text-[9px] font-mono text-[#5c6370] flex items-center gap-1.5">
+                  <span className={m.kafka_connected ? 'text-[#15803d] font-bold' : 'text-[#d97706]'}>
+                    Kafka: {m.kafka_connected ? 'LIVE' : 'OFF'}
+                  </span>
+                  <span>·</span>
+                  <span className={m.spark_connected ? 'text-[#15803d] font-bold' : 'text-[#d97706]'}>
+                    Spark: {m.spark_connected ? `STREAM (${m.spark_fused_count || 0})` : (m.spark_enabled ? 'WAITING' : 'OFF')}
+                  </span>
                 </div>
               </>
             ) : (
               <>
                 <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#d97706]">
                   <span className="w-2 h-2 rounded-full bg-[#d97706]" />
-                  <span>BACKEND: {backendStatus.toUpperCase()} (MOCK FALLBACK)</span>
+                  <span>BACKEND: {backendStatus.toUpperCase()} (FALLBACK)</span>
                 </div>
                 <div className="text-[9px] font-mono text-[#5c6370]">
-                  LAUNCH: python backend/main.py
+                  LAUNCH: START_SYSTEM.bat
                 </div>
               </>
             )}
@@ -92,7 +118,7 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
               <div className="text-[9px] font-mono text-[#666d7a] uppercase">CITY</div>
               <div className="text-xs font-bold font-mono text-[#14171a] flex items-center gap-1">
                 <span>New Delhi</span>
-                <span className="text-[9px] text-[#5c6370] font-normal">| LIVE OPERATIONAL VIEW</span>
+                <span className="text-[9px] text-[#5c6370] font-normal">| 6,792 OSM NODES</span>
               </div>
             </div>
           </div>
@@ -100,8 +126,8 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
       </div>
 
       {/* Navigation Tabs Bar */}
-      <div className="px-5 py-1.5 flex items-center justify-between gap-4 bg-[#e5e2d6] border-b border-[#dad7cb]">
-        <div className="flex items-center gap-2">
+      <div className="px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-[#e5e2d6] border-b border-[#dad7cb]">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setActiveTab('live')}
             className={`px-3 py-1 rounded text-xs font-mono font-bold flex items-center gap-2 transition-all ${
@@ -111,7 +137,7 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
             }`}
           >
             <span className="text-[10px] opacity-75">01</span>
-            <span>CITY OPERATIONS & COMMAND CENTER</span>
+            <span>CITY OPERATIONS MAP</span>
           </button>
 
           <button
@@ -123,9 +149,11 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
             }`}
           >
             <span className="text-[10px] opacity-75">02</span>
-            <span>DATA PIPELINE & KAFKA/SPARK INTERNALS</span>
-            <span className="text-[9px] px-1.5 py-0.2 rounded bg-[#0284c7] text-white uppercase font-bold">
-              DEV MODE
+            <span>KAFKA & SPARK PIPELINE</span>
+            <span className={`text-[9px] px-1.5 py-0.2 rounded text-white uppercase font-bold ${
+              m.kafka_connected && m.spark_connected ? 'bg-[#15803d]' : 'bg-[#0284c7]'
+            }`}>
+              {m.kafka_connected && m.spark_connected ? 'LIVE' : 'INTERNALS'}
             </span>
           </button>
 
@@ -138,7 +166,19 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
             }`}
           >
             <span className="text-[10px] opacity-75">03</span>
-            <span>MICRO VIEW (INTERSECTION AI)</span>
+            <span>INTERSECTION SIGNALS AI</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('yolo')}
+            className={`px-3 py-1 rounded text-xs font-mono font-bold flex items-center gap-2 transition-all ${
+              activeTab === 'yolo'
+                ? 'bg-[#c92a2a] text-white shadow-sm'
+                : 'bg-[#f0eee6] text-[#c92a2a] hover:bg-[#faf9f5] border border-[#fca5a5]'
+            }`}
+          >
+            <span className="text-[10px] opacity-75">04</span>
+            <span>VIDEO AI & YOLO INSPECTOR</span>
           </button>
         </div>
 
@@ -153,46 +193,37 @@ const Header = ({ activeTab, setActiveTab, currentTime, backendStatus = 'disconn
           </button>
           <div className="hidden lg:flex items-center gap-2 text-[#4a505c]">
             <span className="w-2 h-2 rounded-full bg-[#c92a2a] animate-ping" />
-            <span className="font-bold text-[#c92a2a]">ACTIVE INCIDENTS MONITORED</span>
+            <span className="font-bold text-[#c92a2a]">{incidents.length} ACTIVE MONITORED</span>
           </div>
         </div>
       </div>
 
-      {/* Live Incidents Ticker Strip */}
+      {/* Dynamic Live Incidents Ticker Strip */}
       <div className="bg-[#14171a] text-white px-5 py-1.5 flex items-center overflow-hidden text-xs font-mono">
         <div className="flex items-center gap-2 pr-4 border-r border-[#333842] shrink-0 text-[#ff4d4f] font-bold">
           <span className="w-2 h-2 rounded-full bg-[#ff4d4f] animate-pulse" />
-          <span>LIVE INCIDENTS</span>
+          <span>LIVE FEED</span>
         </div>
 
         <div className="flex-1 overflow-x-auto whitespace-nowrap scrollbar-none px-4 flex items-center gap-4 text-[11px] text-[#cfd3dc]">
-          <span className="hover:text-white transition-colors cursor-pointer">
-            <strong className="text-white">19:45</strong> Major accident - Ring Road (3 vehicles)
-          </span>
-          <span className="text-[#555a66]">|</span>
-          <span className="hover:text-white transition-colors cursor-pointer">
-            <strong className="text-white">19:42</strong> Fire reported - Lajpat Nagar
-          </span>
-          <span className="text-[#555a66]">|</span>
-          <span className="hover:text-white transition-colors cursor-pointer">
-            <strong className="text-white">19:38</strong> Heavy congestion - ITO
-          </span>
-          <span className="text-[#555a66]">|</span>
-          <span className="hover:text-white transition-colors cursor-pointer">
-            <strong className="text-white">19:36</strong> Medical emergency - Dwarka
-          </span>
-          <span className="text-[#555a66]">|</span>
-          <span className="hover:text-white transition-colors cursor-pointer">
-            <strong className="text-white">19:32</strong> Road block - Outer Ring Rd
-          </span>
-          <span className="text-[#555a66]">|</span>
-          <span className="hover:text-white transition-colors cursor-pointer">
-            <strong className="text-white">19:28</strong> Accident - NH48 (2 cars)
-          </span>
+          {tickerItems.length === 0 ? (
+            <span className="text-[#8e94a0]">
+              Monitoring Central Delhi streams (CCTV replay + Open-Meteo weather + Kafka/Spark)... No flagged incidents yet.
+            </span>
+          ) : (
+            tickerItems.map((item, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <span className="text-[#555a66]">|</span>}
+                <span className="hover:text-white transition-colors">
+                  <strong className="text-white">{item.time}</strong> {item.text}
+                </span>
+              </React.Fragment>
+            ))
+          )}
         </div>
 
         <div className="hidden sm:flex items-center gap-1 pl-3 border-l border-[#333842] shrink-0 text-[10px] text-[#00e5ff] font-bold">
-          <span>➔ 25 ACTIVE INCIDENTS</span>
+          <span>➔ {incidents.length} ACTIVE IN MEMORY</span>
         </div>
       </div>
     </header>

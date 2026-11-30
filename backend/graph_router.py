@@ -29,6 +29,7 @@ class DelhiGraphRouter:
                 import osmnx as ox
                 print(f"[*] Loading cached OSM graph from {GRAPH_CACHE_FILE}...")
                 self.graph = ox.load_graphml(GRAPH_CACHE_FILE)
+                self._annotate_edge_speeds()
                 print(f"[+] Loaded OSM graph: {len(self.graph.nodes)} nodes, {len(self.graph.edges)} edges.")
                 return
             except Exception as e:
@@ -44,12 +45,62 @@ class DelhiGraphRouter:
             G = ox.graph_from_point((28.6139, 77.2090), dist=4000, network_type='drive')
             self.graph = G
             ox.save_graphml(G, GRAPH_CACHE_FILE)
+            self._annotate_edge_speeds()
             print(f"[+] Downloaded and cached Delhi OSM graph: {len(G.nodes)} nodes, {len(G.edges)} edges.")
             return
         except Exception as e:
             print(f"[!] OSMnx network download skipped or unavailable ({e}). Initializing high-precision Delhi arterial graph...")
 
         self._build_arterial_fallback_graph()
+
+    def _parse_speed_kmh(self, edge_data: dict) -> float:
+        """Derive realistic urban speed (km/h) from OSM maxspeed or highway class."""
+        if 'speed_kmh' in edge_data:
+            try:
+                return float(edge_data['speed_kmh'])
+            except (TypeError, ValueError):
+                pass
+        raw_max = edge_data.get('maxspeed')
+        if raw_max:
+            if isinstance(raw_max, list):
+                raw_max = raw_max[0]
+            digits = ''.join(ch for ch in str(raw_max) if ch.isdigit() or ch == '.')
+            if digits:
+                try:
+                    val = float(digits)
+                    if 10.0 <= val <= 120.0:
+                        return val
+                except ValueError:
+                    pass
+        hw = edge_data.get('highway', '')
+        if isinstance(hw, list):
+            hw = hw[0]
+        hw_speeds = {
+            'motorway': 65.0,
+            'motorway_link': 45.0,
+            'trunk': 55.0,
+            'trunk_link': 40.0,
+            'primary': 48.0,
+            'primary_link': 35.0,
+            'secondary': 38.0,
+            'secondary_link': 30.0,
+            'tertiary': 32.0,
+            'unclassified': 28.0,
+            'residential': 22.0,
+            'living_street': 15.0,
+        }
+        return hw_speeds.get(str(hw), 35.0)
+
+    def _annotate_edge_speeds(self):
+        """Cache parsed base speed & midpoint coordinates on edges for fast routing."""
+        if not self.graph:
+            return
+        for u, v, d in self.graph.edges(data=True):
+            d['speed_kmh'] = self._parse_speed_kmh(d)
+            nu = self.graph.nodes[u]
+            nv = self.graph.nodes[v]
+            d['_mid_lat'] = 0.5 * (float(nu.get('y', nu.get('lat', 28.6139))) + float(nv.get('y', nv.get('lat', 28.6139))))
+            d['_mid_lng'] = 0.5 * (float(nu.get('x', nu.get('lng', 77.2090))) + float(nv.get('x', nv.get('lng', 77.2090))))
 
     def _build_arterial_fallback_graph(self):
         """
@@ -126,6 +177,13 @@ class DelhiGraphRouter:
 
         return best_node
 
+    def _best_edge_attrs(self, u, v) -> dict:
+        """Handles both NetworkX MultiDiGraph (AtlasView {k: attrs}) and DiGraph."""
+        raw = self.graph[u][v]
+        if self.graph.is_multigraph():
+            return min(raw.values(), key=lambda attrs: attrs.get('weight', float('inf')))
+        return raw
+
     def compute_dijkstra_route(
         self, 
         orig_lat: float, 
@@ -134,67 +192,118 @@ class DelhiGraphRouter:
         dest_lng: float,
         predicted_speed_kmh: float = 35.0,
         rain_friction_factor: float = 1.0,
-        incident_penalty: float = 1.0
+        incident_penalty: float = 1.0,
+        incident_zones: list = None,
+        avoid_zone: dict = None
     ) -> dict:
         """
         Runs Dijkstra's algorithm to find minimum travel-time path.
-        Returns:
-            polyline: List of [lat, lng] coordinates
-            eta_seconds: Estimated arrival time in seconds
-            distance_meters: Total path distance
+        Correctly handles NetworkX MultiDiGraph parallel edges, OSM road speeds,
+        localized incident congestion penalties, and weather friction.
         """
         start_node = self._find_nearest_node(orig_lat, orig_lng)
         target_node = self._find_nearest_node(dest_lat, dest_lng)
+        zones = list(incident_zones or [])
+        penalized_edges = 0
 
         # Dynamic edge weight calculation
         for u, v, d in self.graph.edges(data=True):
-            base_length = d.get('length', 1000)
-            base_speed = d.get('speed_kmh', 45.0)
-            # Factor in real-time LSTM speed prediction
-            effective_speed = min(base_speed, predicted_speed_kmh)
-            speed_m_s = max(effective_speed * (1000.0 / 3600.0), 2.0)
-            
-            # Dynamic Weight formula:
-            d['weight'] = (base_length / speed_m_s) * rain_friction_factor * incident_penalty
+            base_length = float(d.get('length', 100.0))
+            base_speed = float(d.get('speed_kmh', 35.0))
+            local_speed = base_speed
+            local_penalty = incident_penalty
+
+            mid_lat = d.get('_mid_lat')
+            mid_lng = d.get('_mid_lng')
+            if mid_lat is None or mid_lng is None:
+                nu = self.graph.nodes[u]
+                nv = self.graph.nodes[v]
+                mid_lat = 0.5 * (float(nu.get('y', nu.get('lat', 28.6139))) + float(nv.get('y', nv.get('lat', 28.6139))))
+                mid_lng = 0.5 * (float(nu.get('x', nu.get('lng', 77.2090))) + float(nv.get('x', nv.get('lng', 77.2090))))
+                d['_mid_lat'] = mid_lat
+                d['_mid_lng'] = mid_lng
+
+            # Apply corridor forecast congestion & localized penalty near active incident coords (~500m radius)
+            for z in zones:
+                d_lat = (mid_lat - z.get('lat', 0.0)) * 111.0
+                d_lng = (mid_lng - z.get('lng', 0.0)) * 97.0
+                dist_km = math.sqrt(d_lat * d_lat + d_lng * d_lng)
+                if dist_km < 0.55:
+                    prox = 1.0 - (dist_km / 0.55)
+                    sev = float(z.get('severity', 3))
+                    local_speed = min(local_speed, float(predicted_speed_kmh))
+                    local_penalty = max(local_penalty, 1.0 + prox * (sev * 0.75))
+                    penalized_edges += 1
+
+            # Civilian diversion mode: strongly penalize the immediate incident block zone so Dijkstra detours around it
+            if avoid_zone:
+                d_lat = (mid_lat - avoid_zone.get('lat', 0.0)) * 111.0
+                d_lng = (mid_lng - avoid_zone.get('lng', 0.0)) * 97.0
+                if math.sqrt(d_lat * d_lat + d_lng * d_lng) < 0.45:
+                    local_penalty = max(local_penalty, 35.0)
+                    penalized_edges += 1
+
+            speed_m_s = max(local_speed * (1000.0 / 3600.0), 2.0)
+            d['weight'] = (base_length / speed_m_s) * rain_friction_factor * local_penalty
 
         try:
             path_nodes = nx.shortest_path(self.graph, source=start_node, target=target_node, weight='weight')
         except nx.NetworkXNoPath:
-            # Fallback direct path
             path_nodes = [start_node, target_node]
 
-        # Extract polyline
-        polyline = [[orig_lat, orig_lng]]
+        # Extract polyline and true OSM lengths/travel-times
+        polyline = [[round(orig_lat, 5), round(orig_lng, 5)]]
         total_dist = 0.0
         total_time = 0.0
 
         for i, n in enumerate(path_nodes):
             nd = self.graph.nodes[n]
-            n_lat = nd.get('y', nd.get('lat', orig_lat))
-            n_lng = nd.get('x', nd.get('lng', orig_lng))
-            polyline.append([n_lat, n_lng])
+            n_lat = float(nd.get('y', nd.get('lat', orig_lat)))
+            n_lng = float(nd.get('x', nd.get('lng', orig_lng)))
+            polyline.append([round(n_lat, 5), round(n_lng, 5)])
 
             if i > 0:
                 prev_n = path_nodes[i - 1]
                 if self.graph.has_edge(prev_n, n):
-                    edge_data = self.graph[prev_n][n]
-                    total_dist += edge_data.get('length', 1000)
-                    total_time += edge_data.get('weight', 60)
+                    edge_data = self._best_edge_attrs(prev_n, n)
+                    total_dist += float(edge_data.get('length', 100.0))
+                    total_time += float(edge_data.get('weight', 10.0))
 
-        polyline.append([dest_lat, dest_lng])
+        polyline.append([round(dest_lat, 5), round(dest_lng, 5)])
 
         if total_time == 0.0:
-            # Rough straight-line estimate
-            dist_km = math.sqrt((orig_lat - dest_lat)**2 + (orig_lng - dest_lng)**2) * 111.0
+            dist_km = math.sqrt(((orig_lat - dest_lat) * 111.0)**2 + ((orig_lng - dest_lng) * 97.0)**2)
             total_dist = dist_km * 1000.0
-            total_time = (total_dist / 10.0)
+            total_time = total_dist / 10.0
 
         return {
             'polyline': polyline,
-            'eta_seconds': int(max(30, total_time)),
+            'eta_seconds': int(max(30, round(total_time))),
             'eta_minutes': round(total_time / 60.0, 1),
-            'distance_meters': int(total_dist),
-            'nodes_traversed': len(path_nodes)
+            'distance_meters': int(round(total_dist)),
+            'nodes_traversed': len(path_nodes),
+            'penalized_edges': penalized_edges
+        }
+
+    def compute_diversion_corridor(self, incident_lat: float, incident_lng: float, predicted_speed_kmh: float = 20.0) -> dict:
+        """
+        Computes a genuine alternate road bypass corridor around an incident point
+        using OSM Dijkstra with heavy block penalties around the collision site.
+        """
+        # Pick upstream entry and downstream exit points (~1.1 km N/W and S/E of incident)
+        entry_lat, entry_lng = incident_lat + 0.0085, incident_lng - 0.0085
+        exit_lat, exit_lng = incident_lat - 0.0085, incident_lng + 0.0085
+        route = self.compute_dijkstra_route(
+            entry_lat, entry_lng, exit_lat, exit_lng,
+            predicted_speed_kmh=predicted_speed_kmh,
+            avoid_zone={'lat': incident_lat, 'lng': incident_lng}
+        )
+        return {
+            'incident_lat': round(incident_lat, 5),
+            'incident_lng': round(incident_lng, 5),
+            'entry': [round(entry_lat, 5), round(entry_lng, 5)],
+            'exit': [round(exit_lat, 5), round(exit_lng, 5)],
+            **route
         }
 
 # Global singleton

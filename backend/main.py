@@ -7,10 +7,29 @@ FastAPI server connecting:
 - WebSockets for Sub-Second Browser Dashboard Updates
 """
 
+import os
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+
+
+def _load_dotenv_file():
+    """Load local .env settings before importing Kafka/Spark bridges."""
+    env_path = os.path.join(os.getcwd(), ".env")
+    if not os.path.exists(env_path):
+        return
+    with open(env_path, "r", encoding="utf-8") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip())
+
+
+_load_dotenv_file()
+
 from backend.database import init_db
 from backend.websocket_manager import ws_manager
 from backend.kafka_consumer import stream_engine
@@ -67,8 +86,13 @@ async def health_check():
             "model_4_tfidf_nlp": hasattr(ml_engine, "nlp_model")
         },
         "stream_mode": stream_engine.stream_metrics["stream_mode"],
+        "kafka_enabled": kafka_bridge.enabled,
         "kafka_connected": kafka_bridge.connected,
+        "kafka_published": kafka_bridge.messages_published,
+        "kafka_consumed": kafka_bridge.messages_consumed,
+        "spark_enabled": stream_engine.stream_metrics["spark_enabled"],
         "spark_connected": stream_engine.stream_metrics["spark_connected"],
+        "spark_fused_count": stream_engine.stream_metrics["spark_fused_count"],
         "active_websocket_connections": len(ws_manager.active_connections)
     }
 
@@ -81,7 +105,11 @@ async def websocket_telemetry_endpoint(websocket: WebSocket):
         'ambulances': stream_engine.ambulances,
         'incidents': stream_engine.incidents,
         'events': stream_engine.events_log,
-        'metrics': stream_engine.stream_metrics
+        'metrics': stream_engine.stream_metrics,
+        'active_diversion': stream_engine.active_diversion,
+        'intersection_state': stream_engine.intersection_state,
+        'corridor_delays': stream_engine.corridor_delays,
+        'prediction_curve': stream_engine.prediction_curve,
     }
     await websocket.send_json(initial_payload)
 

@@ -123,14 +123,36 @@ class MLInferenceEngine:
     def classify_text(self, text: str) -> dict:
         """
         Runs NLP pipeline on text reports to flag emergency situations.
+        Guards against empty / out-of-vocabulary inputs where zero TF-IDF tokens
+        would otherwise fall back to the classifier intercept bias.
         """
-        vec = self.tfidf_vectorizer.transform([text])
+        cleaned = (text or "").strip()
+        if not cleaned or len(cleaned) < 3:
+            return {
+                'is_emergency': False,
+                'confidence': 0.0,
+                'emergency_probability': 0.0,
+                'matched_tokens': 0,
+                'reason': 'text_too_short'
+            }
+        vec = self.tfidf_vectorizer.transform([cleaned])
+        matched_tokens = int(vec.nnz)
+        if matched_tokens == 0:
+            return {
+                'is_emergency': False,
+                'confidence': 0.0,
+                'emergency_probability': 0.0,
+                'matched_tokens': 0,
+                'reason': 'no_recognized_vocabulary'
+            }
         probas = self.nlp_model.predict_proba(vec)[0]
         is_emergency = bool(probas[1] > 0.5)
         return {
             'is_emergency': is_emergency,
             'confidence': float(probas[1] if is_emergency else probas[0]),
-            'emergency_probability': float(probas[1])
+            'emergency_probability': float(probas[1]),
+            'matched_tokens': matched_tokens,
+            'reason': 'tfidf_logreg'
         }
 
 # Global singleton

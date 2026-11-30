@@ -1,41 +1,51 @@
 import React from 'react';
-import { 
-  RiCloseLine, 
-  RiPrinterFill, 
-  RiShieldCheckFill, 
-  RiAlertFill, 
-  RiVideoFill, 
-  RiTempHotFill, 
+import {
+  RiCloseLine,
+  RiPrinterFill,
+  RiShieldCheckFill,
+  RiAlertFill,
+  RiVideoFill,
+  RiTempHotFill,
   RiRoadMapFill,
   RiHospitalFill
 } from 'react-icons/ri';
 import { TbAmbulance } from 'react-icons/tb';
+import { API_BASE } from '../services/apiService';
 
-const IncidentAuditModal = ({ 
-  isOpen, 
-  onClose, 
-  incident, 
-  weather, 
-  ambulance 
+const IncidentAuditModal = ({
+  isOpen,
+  onClose,
+  incident,
+  weather,
+  ambulance,
+  cctvAnalysis
 }) => {
   if (!isOpen || !incident) return null;
 
   const ml = incident.ml_metadata || {};
   const w = weather || {
-    temperature_c: 22.1,
-    temperature_f: 71.8,
-    humidity_pct: 81,
+    temperature_c: 20.3,
+    temperature_f: 68.5,
+    humidity_pct: 71,
     rain_mm: 0.0,
-    visibility_miles: 3.6,
-    description: 'Moderate Clear Urban Sky'
+    visibility_miles: 4.3,
+    description: 'Open-Meteo Baseline'
   };
 
   const amb = ambulance || {
     id: 'AMB-01',
-    status: 'Dispatched',
-    eta: '3.5 min',
-    currentRoad: 'Connaught Outer Circle'
+    status: 'Patrolling',
+    eta: 'N/A',
+    currentRoad: 'Connaught Outer Circle',
+    nodes_traversed: null,
+    distance_meters: null
   };
+
+  const videoFile = ml.camera_video_file || cctvAnalysis?.video_file || 'Unknown Stream';
+  const frameNum = ml.camera_frame_num ?? cctvAnalysis?.frame_num ?? '—';
+  const anomalyScore = ml.camera_anomaly_score ?? cctvAnalysis?.anomaly_score ?? '—';
+  const hospitalName = incident.hospital_name || 'AIIMS Trauma Centre';
+  const hospitalState = incident.hospital_notified ? 'Alert Acknowledged (Bay 3 Reserved)' : 'Not Yet Notified (Click Hospital Link in Panel)';
 
   const handlePrint = () => {
     window.print();
@@ -43,9 +53,8 @@ const IncidentAuditModal = ({
 
   return (
     <div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-      {/* Modal Container */}
       <div className="relative w-full max-w-4xl bg-[#fcfbf9] border-2 border-[#14171a] shadow-2xl rounded-none text-[#14171a] font-mono my-8 max-h-[92vh] flex flex-col overflow-hidden print:border-none print:shadow-none print:m-0 print:max-h-full">
-        
+
         {/* Printable Header Banner */}
         <div className="bg-[#14171a] text-white p-4 flex items-center justify-between border-b-2 border-[#c92a2a]">
           <div className="flex items-center gap-3">
@@ -88,20 +97,20 @@ const IncidentAuditModal = ({
               <strong className="text-sm text-[#c92a2a]">{incident.id}</strong>
             </div>
             <div>
-              <span className="text-[9px] uppercase text-[#666d7a] block">TIMESTAMP / DATE</span>
-              <strong>{incident.timestamp || 'Live'} · {new Date().toLocaleDateString()}</strong>
+              <span className="text-[9px] uppercase text-[#666d7a] block">TIMESTAMP / SOURCE</span>
+              <strong>{incident.timestamp || 'Live'} · {incident.source || 'replay'}</strong>
             </div>
             <div>
               <span className="text-[9px] uppercase text-[#666d7a] block">AI SEVERITY LEVEL</span>
               <span className="inline-block px-1.5 py-0.5 bg-[#c92a2a] text-white text-[10px] font-bold rounded">
-                {incident.severity_label || 'CRITICAL'} (SEV {incident.severity || 3})
+                {incident.severity_label || 'Moderate'} (SEV {incident.severity ?? 2})
               </span>
             </div>
             <div>
-              <span className="text-[9px] uppercase text-[#666d7a] block">VERIFICATION STATE</span>
+              <span className="text-[9px] uppercase text-[#666d7a] block">REVIEW STATUS</span>
               <span className="text-[#15803d] font-bold flex items-center gap-1">
                 <RiShieldCheckFill size={14} />
-                <span>CONFIRMED BY TEQ AI</span>
+                <span>{ml.manual_review_required ? 'CANDIDATE (REVIEW)' : (incident.status || 'ACTIVE')}</span>
               </span>
             </div>
           </div>
@@ -110,20 +119,24 @@ const IncidentAuditModal = ({
           <div className="border border-[#d6d3c7] p-3.5 bg-white rounded space-y-1.5">
             <div className="flex items-center gap-2 text-[#14171a] font-bold pb-1 border-b border-[#eceae0]">
               <RiRoadMapFill className="text-[#0284c7]" size={16} />
-              <span className="uppercase tracking-wider">1. SPATIAL & INFRASTRUCTURE TELEMETRY</span>
+              <span className="uppercase tracking-wider">1. SPATIAL & PIPELINE ORIGIN TELEMETRY</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1 text-[11px]">
               <div>
-                <span className="text-[#666d7a]">Target Road Corridor:</span><br/>
+                <span className="text-[#666d7a]">Target Road Corridor:</span><br />
                 <strong>{incident.road || 'Central Delhi Corridor'}</strong>
               </div>
               <div>
-                <span className="text-[#666d7a]">GPS Coordinates:</span><br/>
+                <span className="text-[#666d7a]">GPS Coordinates:</span><br />
                 <strong>Lat: {incident.lat}, Lng: {incident.lng}</strong>
               </div>
               <div>
-                <span className="text-[#666d7a]">Road Infrastructure:</span><br/>
-                <strong>Traffic Signal: Active | Crossing: Yes | Arterial</strong>
+                <span className="text-[#666d7a]">Pipeline Lineage:</span><br />
+                <strong>
+                  {ml.spark_joined
+                    ? `Kafka (P:${ml.kafka_partition ?? 0} Off:${ml.kafka_offset ?? 0}) -> Spark Fused (${ml.spark_vector_size || 8} feats)`
+                    : (incident.source || 'Local Stream Loop')}
+                </strong>
               </div>
             </div>
           </div>
@@ -132,43 +145,41 @@ const IncidentAuditModal = ({
           <div className="border border-[#d6d3c7] p-3.5 bg-white rounded space-y-2">
             <div className="flex items-center gap-2 text-[#14171a] font-bold pb-1 border-b border-[#eceae0]">
               <RiVideoFill className="text-[#c92a2a]" size={16} />
-              <span className="uppercase tracking-wider">2. FORENSIC CCTV COMPUTER VISION EVIDENCE</span>
+              <span className="uppercase tracking-wider">2. CCTV COMPUTER VISION OBSERVATION</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-              {/* CCTV Live Snapshot */}
               <div className="md:col-span-5 relative h-36 bg-[#14171a] rounded overflow-hidden border border-[#555] flex items-center justify-center">
-                <img 
-                  src="/cctv_live_frame.jpg" 
-                  alt="Forensic CCTV Collision Frame"
+                <img
+                  src={`${API_BASE}/api/cctv/frame?t=${Date.now()}`}
+                  alt="YOLO CCTV Frame"
                   className="w-full h-full object-cover"
-                  onError={(e) => { e.target.style.display = 'none'; }}
+                  onError={(e) => { e.target.src = '/cctv_live_frame.jpg'; }}
                 />
                 <div className="absolute top-1.5 left-1.5 bg-black/80 text-emerald-400 text-[9px] px-1.5 py-0.5 rounded font-mono">
-                  SURVEILLANCE CAM #104 (YOLOv8 DETECT)
+                  {videoFile} (#{frameNum})
                 </div>
                 <div className="absolute bottom-1.5 right-1.5 bg-red-600/90 text-white text-[9px] px-1.5 py-0.5 rounded font-bold">
-                  COLLISION EVIDENCE CAPTURE
+                  YOLOv8 HEURISTIC
                 </div>
               </div>
 
-              {/* Kinematics Matrix */}
               <div className="md:col-span-7 space-y-1.5 text-[11px]">
                 <div className="flex justify-between border-b border-[#f0eee6] pb-1">
                   <span className="text-[#666d7a]">Vision Detection Model:</span>
-                  <strong>YOLOv8 Nano (CSPDarknet Backbone)</strong>
+                  <strong>YOLOv8 Nano (yolov8n.pt, COCO vehicles)</strong>
                 </div>
                 <div className="flex justify-between border-b border-[#f0eee6] pb-1">
-                  <span className="text-[#666d7a]">Kinematic Anomaly Score:</span>
-                  <strong className="text-[#c92a2a]">0.92 / 1.00 (Sudden Deceleration Anomaly)</strong>
+                  <span className="text-[#666d7a]">Observed Anomaly Score:</span>
+                  <strong className="text-[#c92a2a]">{anomalyScore} / 1.00</strong>
                 </div>
                 <div className="flex justify-between border-b border-[#f0eee6] pb-1">
-                  <span className="text-[#666d7a]">Collision Verification:</span>
-                  <strong className="text-[#c92a2a]">CONFIRMED (Bounding Box IoU Overlap &gt; 0.08)</strong>
+                  <span className="text-[#666d7a]">Source Video & Frame:</span>
+                  <strong>{videoFile} · Frame {frameNum}</strong>
                 </div>
                 <div className="flex justify-between border-b border-[#f0eee6] pb-1">
-                  <span className="text-[#666d7a]">Source Surveillance Stream:</span>
-                  <strong>RoadAccidents001_x264.mp4 (Delhi CCTV Corridor)</strong>
+                  <span className="text-[#666d7a]">Audio Telemetry Join:</span>
+                  <strong>{ml.acoustic_peak_db ? `${ml.acoustic_peak_db} dB (sim acoustic topic)` : 'Not fused on this event'}</strong>
                 </div>
               </div>
             </div>
@@ -184,26 +195,28 @@ const IncidentAuditModal = ({
             <div className="grid grid-cols-1 md:grid-cols-4 gap-2 text-[10px]">
               <div className="p-2 bg-[#f4f3ee] border border-[#d6d3c7] rounded">
                 <span className="text-[#666d7a] block">MODEL 1 (RANDOM FOREST)</span>
-                <strong className="text-sm block my-0.5">Confidence: {ml.rf_confidence || 92.4}%</strong>
-                <span>Trained on 200k records for genuine incident verification.</span>
+                <strong className="text-sm block my-0.5">Score: {ml.rf_confidence ?? 'N/A'}%</strong>
+                <span>Severity ≥ 3 classifier on 200k US Accidents records.</span>
               </div>
 
               <div className="p-2 bg-[#f4f3ee] border border-[#d6d3c7] rounded">
                 <span className="text-[#666d7a] block">MODEL 2 (XGBOOST SMOTE)</span>
-                <strong className="text-sm text-[#c92a2a] block my-0.5">{ml.xgb_severity || 'Critical'}</strong>
-                <span>Retrained with SMOTE to resolve class imbalance for Sev 1 & 4.</span>
+                <strong className="text-sm text-[#c92a2a] block my-0.5">{ml.xgb_severity || incident.severity_label}</strong>
+                <span>4-class severity classifier (Low/Mod/High/Crit).</span>
               </div>
 
               <div className="p-2 bg-[#f4f3ee] border border-[#d6d3c7] rounded">
                 <span className="text-[#666d7a] block">MODEL 3 (PYTORCH LSTM)</span>
-                <strong className="text-sm text-[#0284c7] block my-0.5">{ml.predicted_speed_15m || 18.5} km/h</strong>
-                <span>15-min speed lookahead forecast for proactive diversion.</span>
+                <strong className="text-sm text-[#0284c7] block my-0.5">{ml.predicted_speed_15m ?? 'N/A'} km/h</strong>
+                <span>15-min speed forecast on rolling corridor sequences.</span>
               </div>
 
               <div className="p-2 bg-[#f4f3ee] border border-[#d6d3c7] rounded">
                 <span className="text-[#666d7a] block">MODEL 4 (TF-IDF NLP)</span>
-                <strong className="text-sm text-[#15803d] block my-0.5">{ml.nlp_emergency_flag ? 'FLAGGED EMERGENCY' : 'ROUTINE'}</strong>
-                <span>5,000 n-gram sparse emergency vocabulary classifier.</span>
+                <strong className="text-sm text-[#15803d] block my-0.5">
+                  {ml.nlp_emergency_flag ? `EMERGENCY (${ml.nlp_confidence || 0}%)` : (ml.nlp_raw_text ? 'ROUTINE TEXT' : 'N/A (VIDEO)')}
+                </strong>
+                <span>{ml.nlp_raw_text ? `"${ml.nlp_raw_text.slice(0, 60)}"` : 'Evaluated only on citizen text inputs.'}</span>
               </div>
             </div>
           </div>
@@ -212,24 +225,24 @@ const IncidentAuditModal = ({
           <div className="border border-[#d6d3c7] p-3.5 bg-white rounded space-y-1.5">
             <div className="flex items-center gap-2 text-[#14171a] font-bold pb-1 border-b border-[#eceae0]">
               <RiTempHotFill className="text-[#10b981]" size={16} />
-              <span className="uppercase tracking-wider">4. METEOROLOGICAL TELEMETRY AT TIME OF INCIDENT (OPEN-METEO)</span>
+              <span className="uppercase tracking-wider">4. METEOROLOGICAL TELEMETRY (OPEN-METEO LIVE API)</span>
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-1 text-[11px]">
               <div>
-                <span className="text-[#666d7a]">Ambient Temperature:</span><br/>
+                <span className="text-[#666d7a]">Ambient Temperature:</span><br />
                 <strong>{w.temperature_c}°C ({w.temperature_f}°F)</strong>
               </div>
               <div>
-                <span className="text-[#666d7a]">Atmospheric Humidity:</span><br/>
-                <strong>{w.humidity_pct}% (Dense Air)</strong>
+                <span className="text-[#666d7a]">Atmospheric Humidity:</span><br />
+                <strong>{w.humidity_pct}%</strong>
               </div>
               <div>
-                <span className="text-[#666d7a]">Precipitation / Rain:</span><br/>
-                <strong>{w.rain_mm} mm (Friction Penalty: {1.0 + (w.rain_mm * 0.05)})</strong>
+                <span className="text-[#666d7a]">Precipitation / Rain:</span><br />
+                <strong>{w.rain_mm} mm (Factor: {(1.0 + (w.rain_mm || 0) * 0.05).toFixed(2)}x)</strong>
               </div>
               <div>
-                <span className="text-[#666d7a]">Visibility Range:</span><br/>
+                <span className="text-[#666d7a]">Visibility / Condition:</span><br />
                 <strong>{w.visibility_miles} miles ({w.description})</strong>
               </div>
             </div>
@@ -244,18 +257,21 @@ const IncidentAuditModal = ({
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1 text-[11px]">
               <div>
-                <span className="text-[#666d7a]">Assigned Emergency Unit:</span><br/>
+                <span className="text-[#666d7a]">Assigned Emergency Unit:</span><br />
                 <strong className="text-[#0284c7]">{amb.id} ({amb.status})</strong>
               </div>
               <div>
-                <span className="text-[#666d7a]">Calculated Dijkstra Route:</span><br/>
-                <strong>ETA: {amb.eta} · 77-Node OpenStreetMap Path</strong>
+                <span className="text-[#666d7a]">Calculated OSM Dijkstra Route:</span><br />
+                <strong>
+                  ETA: {amb.eta}
+                  {amb.distance_meters ? ` · ${amb.distance_meters}m (${amb.nodes_traversed || '?'} OSM nodes)` : ' · Pending dispatch'}
+                </strong>
               </div>
               <div>
-                <span className="text-[#666d7a]">Hospital Intake Facility:</span><br/>
+                <span className="text-[#666d7a]">Hospital Intake Facility:</span><br />
                 <strong className="text-[#c92a2a] flex items-center gap-1">
                   <RiHospitalFill size={14} />
-                  <span>AIIMS Trauma Centre (Bay 3 Reserved)</span>
+                  <span>{hospitalName} — {hospitalState}</span>
                 </strong>
               </div>
             </div>
@@ -265,7 +281,7 @@ const IncidentAuditModal = ({
         {/* Modal Footer */}
         <div className="bg-[#f4f3ee] border-t border-[#dad7cb] p-3 flex items-center justify-between text-xs">
           <div className="text-[10px] text-[#5c6370]">
-            AUTHORITY: DELHI POLICE // EMERGENCY RESPONSE SUPPORT SYSTEM (112)
+            TEQ CITYPULSE AUDIT LEDGER · RECORDED IN SQLITE
           </div>
 
           <div className="flex items-center gap-2 print:hidden">

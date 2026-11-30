@@ -7,6 +7,7 @@ import CityPulseStreams from './components/CityPulseStreams';
 import DataPipelineFlow from './components/DataPipelineFlow';
 import BackendPipelineInternals from './components/BackendPipelineInternals';
 import IntersectionSimulation from './components/IntersectionSimulation';
+import YoloVideoInspector from './components/YoloVideoInspector';
 import IncidentAuditModal from './components/IncidentAuditModal';
 import CitizenSosModal from './components/CitizenSosModal';
 import { generateIncident, generateAmbulance } from './services/mockEngine';
@@ -14,41 +15,47 @@ import { useWebSocket } from './hooks/useWebSocket';
 import { apiService } from './services/apiService';
 
 function App() {
-  const [activeTab, setActiveTab] = useState('live'); // 'live', 'pipeline', 'intersection'
+  const [activeTab, setActiveTab] = useState('live'); // 'live', 'pipeline', 'intersection', 'yolo'
   const [currentTime, setCurrentTime] = useState(new Date().toLocaleTimeString());
   const [incidents, setIncidents] = useState([]);
   const [ambulances, setAmbulances] = useState([]);
   const [events, setEvents] = useState([]);
   const [streamMetrics, setStreamMetrics] = useState(null);
+  const [cctvAnalysis, setCctvAnalysis] = useState(null);
+  const [activeDiversion, setActiveDiversion] = useState(null);
+  const [intersectionState, setIntersectionState] = useState(null);
+  const [corridorDelays, setCorridorDelays] = useState([]);
+  const [predictionCurve, setPredictionCurve] = useState([]);
   const [feedbackNotice, setFeedbackNotice] = useState(null);
   const [currentWeather, setCurrentWeather] = useState(null);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
   const [auditTarget, setAuditTarget] = useState({ incident: null, ambulance: null });
   const [isCitizenSosOpen, setIsCitizenSosOpen] = useState(false);
 
-  // Connect to live real-time WebSocket backend
   const { lastMessage, status: wsStatus } = useWebSocket();
 
   const showNotification = (msg) => {
     setFeedbackNotice(msg);
-    setTimeout(() => setFeedbackNotice(null), 3500);
+    setTimeout(() => setFeedbackNotice(null), 4000);
   };
 
-  // Clock ticker & weather fetcher
+  // Clock ticker & initial weather / CCTV state fetch
   useEffect(() => {
     const clock = setInterval(() => {
       setCurrentTime(new Date().toLocaleTimeString());
     }, 1000);
 
-    // Fetch initial live weather telemetry
     apiService.getCurrentWeather().then(res => {
       if (res && res.weather) setCurrentWeather(res.weather);
+    });
+    apiService.getCctvCurrent().then(res => {
+      if (res && res.data) setCctvAnalysis(res.data);
     });
 
     return () => clearInterval(clock);
   }, []);
 
-  // Initialize initial fallback data
+  // Initialize offline fallback data before first WebSocket snapshot
   useEffect(() => {
     const initialIncidents = [generateIncident(101), generateIncident(102)];
     const initialAmbulances = [
@@ -62,7 +69,7 @@ function App() {
     setAmbulances(initialAmbulances);
   }, []);
 
-  // Sync real-time updates from FastAPI WebSocket backend
+  // Sync live updates from FastAPI WebSocket backend
   useEffect(() => {
     if (!lastMessage) return;
 
@@ -78,9 +85,24 @@ function App() {
     if (lastMessage.metrics) {
       setStreamMetrics(lastMessage.metrics);
     }
+    if (lastMessage.cctv_analysis) {
+      setCctvAnalysis(lastMessage.cctv_analysis);
+    }
+    if (lastMessage.active_diversion !== undefined) {
+      setActiveDiversion(lastMessage.active_diversion);
+    }
+    if (lastMessage.intersection_state) {
+      setIntersectionState(lastMessage.intersection_state);
+    }
+    if (lastMessage.corridor_delays) {
+      setCorridorDelays(lastMessage.corridor_delays);
+    }
+    if (lastMessage.prediction_curve) {
+      setPredictionCurve(lastMessage.prediction_curve);
+    }
   }, [lastMessage]);
 
-  // Fallback simulation loop (ONLY runs if backend is disconnected)
+  // Offline-only fallback movement loop
   useEffect(() => {
     if (wsStatus === 'connected') return;
 
@@ -114,11 +136,8 @@ function App() {
   }, [wsStatus]);
 
   const [selectedIncidentId, setSelectedIncidentId] = useState(null);
-
-  // Derive the active target incident (or default to latest)
   const selectedIncident = incidents.find(i => i.id === selectedIncidentId) || incidents[0] || null;
 
-  // Handlers for Command Center actions
   const handleDispatch = async (ambulanceId, targetIncident) => {
     const inc = targetIncident || selectedIncident || incidents[0];
     const ambId = ambulanceId || 'AMB-01';
@@ -127,79 +146,91 @@ function App() {
       showNotification(`CALCULATING DIJKSTRA ROUTE: Querying OSM graph for ${ambId} ➔ ${inc.road || inc.id}...`);
       const res = await apiService.dispatchAmbulance(ambId, inc.id, inc.lat, inc.lng);
       if (res && res.data) {
-        showNotification(`EMERGENCY ACTION: Unit ${ambId} dispatched to ${inc.road} via Dijkstra route (${res.data.eta_minutes} min, ${res.data.distance_meters}m).`);
+        showNotification(`DISPATCHED: ${ambId} -> ${inc.road} (${res.data.eta_minutes} min, ${res.data.distance_meters}m across ${res.data.nodes_traversed} OSM nodes).`);
         return;
       }
     }
 
-    // Fallback if backend offline
     setAmbulances(prev => prev.map(a => {
       if (a.id === ambId) {
         return {
           ...a,
           status: 'Dispatched',
           eta: '3.8 min',
-          targetIncident: inc ? { lat: inc.lat, lng: inc.lng } : { lat: 28.5720, lng: 77.2120 }
+          targetIncident: inc ? { lat: inc.lat, lng: inc.lng } : { lat: 28.6129, lng: 77.2295 }
         };
       }
       return a;
     }));
-
-    showNotification(`EMERGENCY ACTION: Unit ${ambId} dispatched to ${inc?.road || 'Central Delhi'} accident.`);
+    showNotification(`FALLBACK DISPATCH: Unit ${ambId} dispatched.`);
   };
 
-  const handleDivert = () => {
-    showNotification(`AI INSIGHT: Traffic diversion recommendation broadcast to civilian navigation apps around ${selectedIncident?.road || 'Delhi Central'}.`);
+  const handleDivert = async (incidentId) => {
+    if (wsStatus === 'connected') {
+      const res = await apiService.triggerDiversion(incidentId || selectedIncident?.id);
+      if (res?.status === 'success' && res.data) {
+        setActiveDiversion(res.data);
+        showNotification(`OSM DIVERSION PLOTTED: ${res.data.distance_meters}m bypass around ${res.data.road} (${res.data.nodes_traversed} nodes, ${res.data.penalized_edges} blocked edges avoided).`);
+        return;
+      }
+    }
+    showNotification('Backend offline — connect backend to compute OSM diversion path.');
   };
 
-  const handleNotifyHospitals = (hospitalName, targetIncident) => {
+  const handleNotifyHospitals = async (hospitalName, targetIncident) => {
     const inc = targetIncident || selectedIncident || incidents[0];
-    showNotification(`HOSPITAL LINK: ${hospitalName || 'AIIMS Trauma Centre'} alerted. Emergency Bay reserved for ${inc?.id || 'incident'}.`);
+    if (wsStatus === 'connected' && inc?.id) {
+      const res = await apiService.notifyHospital(inc.id, hospitalName || 'AIIMS Trauma Centre');
+      if (res?.status === 'success') {
+        showNotification(`HOSPITAL LINK SAVED: ${res.hospital} reserved bay for ${inc.id}.`);
+        return;
+      }
+    }
+    showNotification(`HOSPITAL LINK: ${hospitalName || 'AIIMS Trauma Centre'} alerted.`);
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f0eee6] text-[#14171a] bg-blueprint-grid">
-      {/* Top Header & Incident Ticker */}
-      <Header 
-        activeTab={activeTab} 
-        setActiveTab={setActiveTab} 
+      <Header
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
         currentTime={currentTime}
         backendStatus={wsStatus}
         onOpenCitizenSos={() => setIsCitizenSosOpen(true)}
+        incidents={incidents}
+        events={events}
+        streamMetrics={streamMetrics}
       />
 
-      {/* Floating Action Toast Notification */}
       {feedbackNotice && (
-        <div className="fixed top-24 right-5 z-[2000] bg-[#14171a] text-white px-4 py-2.5 rounded shadow-lg border border-[#333] font-mono text-xs flex items-center gap-2 animate-bounce">
+        <div className="fixed top-24 right-5 z-[2000] bg-[#14171a] text-white px-4 py-2.5 rounded shadow-lg border border-[#333] font-mono text-xs flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-[#00e5ff]" />
           <span>{feedbackNotice}</span>
         </div>
       )}
 
-      {/* Main Workspace Area */}
       <main className="flex-1 p-3 lg:p-4 flex flex-col overflow-x-hidden">
         {activeTab === 'live' && (
           <div className="flex-1 flex flex-col gap-3">
-            {/* Top Row: Section 01, 02, 03 */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1">
-              {/* 01 LIVE EVENT LOG */}
               <div className="lg:col-span-3 min-h-[440px] flex flex-col">
                 <LiveEventLog events={events} />
               </div>
 
-              {/* 02 CITY OPERATIONS MAP & TRAFFIC PREDICTION */}
               <div className="lg:col-span-6 min-h-[440px] flex flex-col">
-                <CityOperationsMap 
-                  ambulances={ambulances} 
+                <CityOperationsMap
+                  ambulances={ambulances}
                   incidents={incidents}
                   selectedIncidentId={selectedIncident?.id}
                   onSelectIncident={setSelectedIncidentId}
+                  activeDiversion={activeDiversion}
+                  corridorDelays={corridorDelays}
+                  predictionCurve={predictionCurve}
                 />
               </div>
 
-              {/* 03 INCIDENT RESPONSE */}
               <div className="lg:col-span-3 min-h-[440px] flex flex-col">
-                <IncidentResponsePanel 
+                <IncidentResponsePanel
                   selectedIncident={selectedIncident}
                   incidents={incidents}
                   ambulances={ambulances}
@@ -211,48 +242,62 @@ function App() {
                     setAuditTarget({ incident: inc, ambulance: amb });
                     setIsAuditModalOpen(true);
                   }}
+                  onOpenYoloInspector={() => setActiveTab('yolo')}
+                  cctvAnalysis={cctvAnalysis}
                 />
               </div>
             </div>
 
-            {/* Bottom Row: Section 04 (City Pulse) and Section 05 (Data Pipeline) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
               <div className="lg:col-span-7">
-                <CityPulseStreams streamMetrics={streamMetrics} />
+                <CityPulseStreams
+                  streamMetrics={streamMetrics}
+                  intersectionState={intersectionState}
+                />
               </div>
               <div className="lg:col-span-5">
-                <DataPipelineFlow onOpenPipelineDetails={() => setActiveTab('pipeline')} />
+                <DataPipelineFlow
+                  onOpenPipelineDetails={() => setActiveTab('pipeline')}
+                  streamMetrics={streamMetrics}
+                />
               </div>
             </div>
           </div>
         )}
 
-        {/* Dedicated Developer Showcase Tab: Kafka, Spark, ML, and Decision Engine */}
         {activeTab === 'pipeline' && (
           <div className="flex-1 flex flex-col">
-            <BackendPipelineInternals />
+            <BackendPipelineInternals
+              streamMetrics={streamMetrics}
+              cctvAnalysis={cctvAnalysis}
+              onOpenYoloInspector={() => setActiveTab('yolo')}
+            />
           </div>
         )}
 
-        {/* Micro View Tab: Smart Intersection Simulation */}
         {activeTab === 'intersection' && (
           <div className="flex-1 flex flex-col">
-            <IntersectionSimulation />
+            <IntersectionSimulation intersectionState={intersectionState} />
+          </div>
+        )}
+
+        {activeTab === 'yolo' && (
+          <div className="flex-1 flex flex-col">
+            <YoloVideoInspector liveCctvAnalysis={cctvAnalysis} />
           </div>
         )}
       </main>
 
-      {/* Forensic Incident Audit & Investigation Dossier Modal */}
-      <IncidentAuditModal 
+      <IncidentAuditModal
         isOpen={isAuditModalOpen}
         onClose={() => setIsAuditModalOpen(false)}
         incident={auditTarget.incident || selectedIncident}
         weather={currentWeather}
         ambulance={auditTarget.ambulance}
+        cctvAnalysis={cctvAnalysis}
       />
 
-      {/* Citizen SOS Emergency Report & NLP Injection Modal */}
-      <CitizenSosModal 
+      <CitizenSosModal
         isOpen={isCitizenSosOpen}
         onClose={() => setIsCitizenSosOpen(false)}
         onIncidentInjected={(newInc, dispatchData) => {
@@ -271,7 +316,7 @@ function App() {
               return a;
             }));
           }
-          showNotification(`🚨 CITIZEN SOS RECEIVED: ${newInc.severity_label.toUpperCase()} at ${newInc.road}. Nearest unit dispatched!`);
+          showNotification(`CITIZEN SOS: ${newInc.severity_label.toUpperCase()} at ${newInc.road}. Nearest unit dispatched.`);
         }}
       />
     </div>

@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
-import { 
-  RiAlertFill, 
-  RiCloseLine, 
-  RiSendPlaneFill, 
-  RiMapPin2Fill, 
+import {
+  RiCloseLine,
+  RiSendPlaneFill,
+  RiMapPin2Fill,
   RiBroadcastFill,
   RiCheckDoubleFill,
-  RiCpuLine,
-  RiRouteFill
+  RiCpuLine
 } from 'react-icons/ri';
 import { apiService } from '../services/apiService';
 import { TbAmbulance } from 'react-icons/tb';

@@ -1,53 +1,29 @@
 # CityPulse Current Build Status
 
-Last reviewed: 16 November 2026
+Last verified: 30 November 2026
 
-## What runs locally
+## Live Verified Stack
 
-| Component | Status | Evidence / limit |
+| Component | Status | Runtime Evidence |
 | --- | --- | --- |
-| React dashboard | Working | `npm run build` passes. It receives backend snapshots by WebSocket. |
-| FastAPI, WebSocket, SQLite | Working | API routes, browser push updates, and local incident/dispatch history exist. |
-| Recorded CCTV + YOLO | Working as replay | Detects vehicles and emits a possible-collision heuristic. It is not a validated crash detector. |
-| Delhi weather | Working when online | Open-Meteo data is cached locally. |
-| Saved ML artefacts | Loaded locally | Severity, synthetic-speed forecast, and SOS-text models run. Their inputs/data limits are documented in the audit. |
-| Road graph routing | Partial | Uses cached graph shortest paths. SOS selection compares route ETA. |
+| Apache Kafka 4.1.2 (KRaft) | Running natively on `:9092` | `kafka/run_local_kafka.py` formats KRaft storage and handles `cctv-events`, `weather-events`, `sensor-events`, `audio-events`, `gps-events`, and `fused-events` with real partitions & offsets. |
+| PySpark 4.3.0 Structured Streaming | Running natively on JDK 24 + Windows | `spark/streaming_feature_join.py` uses `citypulse-winfs.jar` + cached `spark-sql-kafka-0-10_2.13:4.3.0` JARs (no `winutils.exe`), joins all 4 streams with a 2s epoch-bucket key + 30s bounds, and publishes `fused-events` via `VectorAssembler`. |
+| FastAPI + WebSockets + SQLite | Running on `:8000` | Autoloads `.env`, connects to Kafka via `KafkaBridge`, computes corridor LSTM forecasts, signal preemption, OSM diversions, and pushes `INITIAL_STATE` + `TELEMETRY_SNAPSHOT`. |
+| YOLOv8n + Video AI Inspector | Running | Class-agnostic NMS (`agnostic_nms=True`, `iou=0.55`) prevents single-vehicle dual-class self-overlap; Tab `04 VIDEO AI & YOLO INSPECTOR` exposes clip switcher, play/pause/step/prev/seek, threshold tuning, raw vs overlay split, and pairwise IoU breakdown. |
+| 4 Trained ML Models | Loaded & active | Random Forest (`incident_probability`), XGBoost SMOTE severity, PyTorch LSTM corridor forecaster, TF-IDF + Logistic Regression SOS classifier (with OOV guard). |
+| OSMnx Central Delhi Graph Router | Verified | MultiDiGraph `AtlasView` safe edge lookup, speed-weighted ETA calculation, localized incident zone penalty avoidance, and computed Dijkstra bypass diversions. |
+| React + Vite Dashboard | Verified (`:5173`) | `oxlint` passes with 0 warnings / 0 errors; `vite build` succeeds cleanly. |
 
-## What does not run end to end yet
+## Honest Source & Telemetry Labels
 
-| Component | Current state |
-| --- | --- |
-| Kafka | Producer and FastAPI consumer bridge are coded, but no Docker broker is available to verify the live connection. |
-| Spark | Broker bridge and a Spark-to-`fused-events` path are coded, but no broker is available and Spark could not start on Java 24. |
-| Audio and road sensors | No real source/model connected. |
-| Civilian diversion | Static scenario graphic only. |
-| Real traffic forecasting | Current LSTM was trained on synthetic speed sequences. |
-| Validated accident detection | YOLO box overlap needs labelled evaluation before it can be called crash detection. |
+- **CCTV Vision:** Recorded MP4 clips replayed through YOLOv8n (`RoadAccidents` / `Normal Traffic`). Overlap flags are heuristic candidates requiring operator review.
+- **Weather:** Live Open-Meteo New Delhi weather observations (cached fallback offline).
+- **Road Loop Speeds, Acoustic dB & Ambulance GPS:** Simulated telemetry streams synchronized with corridor incident states and Dijkstra kinematics.
+- **LSTM Traffic Forecaster:** Trained on synthetic speed sequences; fed live rolling corridor histories at runtime.
 
-## Current source labels in the dashboard
+## Quick Verification URLs
 
-- CCTV: recorded-video replay
-- Ambulance GPS: simulated fleet
-- Weather: live Open-Meteo request
-- Road sensors/audio: not connected
-- Kafka/Spark: planned integration
-
-## Run locally
-
-```powershell
-python -m pip install -r requirements.txt
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-```
-
-In another terminal:
-
-```powershell
-npm install
-npm run dev
-```
-
-Open the URL printed by Vite. Open `http://127.0.0.1:8000/docs` to inspect backend endpoints.
-
-For full evidence, known limitations, and repair priority, read [IMPLEMENTATION_AUDIT_2026-11-16.md](IMPLEMENTATION_AUDIT_2026-11-16.md).
-
-To activate the genuine brokered path after Docker Desktop and Java 17/21 are available, read [GENUINE_PIPELINE_SETUP.md](GENUINE_PIPELINE_SETUP.md).
+- Backend Health: `http://127.0.0.1:8000/api/health`
+- Fused Spark Stream Payload: `http://127.0.0.1:8000/api/kafka/latest-payload?topic=fused-events`
+- Swagger API Docs: `http://127.0.0.1:8000/docs`
+- React Dashboard: `http://localhost:5173/`

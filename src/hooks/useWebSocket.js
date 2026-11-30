@@ -34,7 +34,7 @@ export const useWebSocket = (url) => {
         try {
           const parsed = JSON.parse(event.data);
           setLastMessage(parsed);
-        } catch (e) {
+        } catch {
           console.warn('[!] Non-JSON WebSocket payload:', event.data);
         }
       };
@@ -51,7 +51,7 @@ export const useWebSocket = (url) => {
         console.warn('[!] WebSocket connection attempt error:', err);
         ws.close();
       };
-    } catch (err) {
+    } catch {
       setStatus('disconnected');
       reconnectTimeoutRef.current = setTimeout(connect, 3000);
     }

@@ -5,133 +5,152 @@ import {
   RiRainyFill,
   RiRoadMapFill,
   RiVolumeUpFill,
-  RiDatabase2Fill
+  RiDatabase2Fill,
+  RiArrowRightLine
 } from 'react-icons/ri';
 
-const StreamCard = ({ num, title, icon: Icon, metric, barColor, status = 'REPLAY' }) => {
-  const badgeColor = status === 'LIVE' || status === 'KAFKA+SPARK'
+const StreamCard = ({ num, title, topic, icon: Icon, primaryVal, roleDesc, status = 'REPLAY', accentBorder = 'border-[#d6d3c7]' }) => {
+  const badgeColor = status === 'LIVE API' || status === 'KAFKA+SPARK'
     ? 'bg-[#15803d]'
     : status === 'SIMULATED'
       ? 'bg-[#d97706]'
-      : status === 'KAFKA'
-        ? 'bg-[#0284c7]'
-        : 'bg-[#0284c7]';
+      : 'bg-[#0284c7]';
 
   return (
-    <div className="bg-[#fcfbf9] border border-[#d6d3c7] p-2.5 rounded flex flex-col justify-between hover:border-[#14171a] transition-all">
-      <div className="flex items-center justify-between mb-1 gap-1">
-        <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#14171a] truncate">
-          <Icon size={13} className="text-[#5c6370] shrink-0" />
-          <span className="truncate">{num}. {title}</span>
+    <div className={`bg-[#fcfbf9] border ${accentBorder} p-2.5 rounded flex flex-col justify-between gap-1.5 hover:border-[#14171a] transition-all`}>
+      <div className="flex items-center justify-between gap-1">
+        <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#14171a]">
+          <Icon size={14} className="text-[#374151] shrink-0" />
+          <span>{num}. {title}</span>
         </div>
-        <span className={`text-[8px] font-mono px-1 py-0.2 rounded text-white font-bold uppercase shrink-0 ${badgeColor}`}>
+        <span className={`text-[8px] font-mono px-1.5 py-0.5 rounded text-white font-bold uppercase shrink-0 ${badgeColor}`}>
           {status}
         </span>
       </div>
 
-      <div className="h-7 my-1.5 flex items-end justify-between gap-0.5 px-1 bg-[#f4f3ee] rounded border border-[#e5e2d6] overflow-hidden">
-        {[
-          'animate-wave-1', 'animate-wave-3', 'animate-wave-2', 'animate-wave-5',
-          'animate-wave-4', 'animate-wave-1', 'animate-wave-2', 'animate-wave-3',
-          'animate-wave-5', 'animate-wave-4', 'animate-wave-2', 'animate-wave-1'
-        ].map((animClass, i) => (
-          <div
-            key={i}
-            className={`w-1 rounded-t transition-all ${barColor} ${animClass}`}
-            style={{ height: `${25 + (i * 17) % 65}%` }}
-          />
-        ))}
+      <div className="bg-[#f4f3ee] border border-[#e5e2d6] rounded px-2 py-1 text-[10px] font-mono font-bold text-[#14171a]">
+        {primaryVal}
       </div>
 
-      <div className="text-[10px] font-mono font-semibold text-[#14171a] truncate">
-        {metric}
+      <div className="text-[9.5px] font-sans text-[#5c6370] leading-snug">
+        <span className="font-mono text-[#0284c7] font-semibold">{topic}</span> · {roleDesc}
       </div>
     </div>
   );
 };
 
-const CityPulseStreams = ({ streamMetrics, intersectionState }) => {
+const CityPulseStreams = ({ streamMetrics, intersectionState, cctvAnalysis, latestPayloads = {} }) => {
   const m = streamMetrics || {};
   const isBroker = Boolean(m.kafka_connected);
   const isSpark = Boolean(m.spark_connected);
   const lstmSpeed = intersectionState?.lstm_corridor_speed_kmh;
+  const cctvP = latestPayloads['cctv-events'] || {};
+  const weatherP = latestPayloads['weather-events'] || {};
+  const sensorP = latestPayloads['sensor-events'] || {};
+  const audioP = latestPayloads['audio-events'] || {};
+  const fusedP = latestPayloads['fused-events'] || {};
 
   return (
     <div className="arch-panel rounded-none border border-[#c8c5b8] bg-[#fcfbf9] p-3">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-[#dad7cb]">
+      {/* Header explaining WHY these 5 datasets + Spark exist */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 pb-2 border-b border-[#dad7cb]">
         <div className="flex items-center gap-2">
           <span className="arch-header-badge">04</span>
           <div>
             <h2 className="text-xs font-bold font-mono uppercase tracking-wider text-[#14171a]">
-              THE TEQ PULSE
+              MULTI-MODAL DATASTREAMS → PYSPARK 4-WAY FEATURE FUSION
             </h2>
-            <span className="text-[10px] font-mono text-[#5c6370]">
-              {isSpark
-                ? `KAFKA + SPARK FUSED (${m.spark_fused_count || 0} batches) · [LOOP ${m.ml_latency_ms || 0}ms]`
-                : isBroker
-                  ? `KAFKA BROKER CONNECTED (${m.kafka_published || 0} pub) · [LOOP ${m.ml_latency_ms || 0}ms]`
-                  : `LOCAL REPLAY MODE · [LOOP ${m.ml_latency_ms || 0}ms]`}
+            <span className="text-[10px] font-sans text-[#5c6370]">
+              Why 5 sources? Single sensors fail in isolation—Kafka streams 5 independent signals into Spark, which joins Streams 1+3+4+5 into an 8-feature vector (`fused-events`) before ML scoring.
             </span>
           </div>
         </div>
+        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#f4f3ee] border border-[#d6d3c7] text-[#14171a]">
+          {isSpark
+            ? `SPARK LIVE · ${m.spark_fused_count || 0} FUSED · LOOP ${m.ml_latency_ms || 0}ms`
+            : isBroker
+              ? `KAFKA LIVE (${m.kafka_published || 0} pub)`
+              : `LOCAL REPLAY · ${m.ml_latency_ms || 0}ms`}
+        </span>
       </div>
 
-      {/* 6 Stream Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
+      {/* 5 Source Streams -> 1 Joined Spark Sink */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
         <StreamCard
           num="1"
-          title="CCTV (YOLO)"
+          title="CCTV Vision (YOLO)"
+          topic="cctv-events"
           icon={RiVideoFill}
-          metric={m.cctv_fps ? `${m.cctv_fps.toLocaleString()} FPS · recorded MP4` : "Waiting for frame"}
-          barColor="bg-[#0284c7]"
-          status={isBroker ? "KAFKA" : "REPLAY"}
+          primaryVal={`${cctvAnalysis?.vehicles_detected ?? cctvP.vehicles_detected ?? 0} veh · IoU Anomaly ${cctvAnalysis?.anomaly_score ?? cctvP.anomaly_score ?? 0.15}`}
+          roleDesc={`Counts vehicles & bounding-box overlap (${cctvAnalysis?.camera_id || 'CAM-DEL-IG-01'})`}
+          status={isBroker ? "KAFKA REPLAY" : "REPLAY"}
         />
 
         <StreamCard
           num="2"
-          title="GPS (FLEET)"
-          icon={RiCompass3Fill}
-          metric={m.ambulances_active ? `${m.ambulances_active} OSM units` : "Fleet idle"}
-          barColor="bg-[#0ea5e9]"
-          status="SIMULATED"
+          title="Open-Meteo Weather"
+          topic="weather-events"
+          icon={RiRainyFill}
+          primaryVal={m.weather_temp_c !== null && m.weather_temp_c !== undefined
+            ? `${m.weather_temp_c}°C · Vis ${weatherP.visibility_mi ?? '—'} mi · Hum ${weatherP.humidity_pct ?? '—'}%`
+            : "Fetching New Delhi weather"}
+          roleDesc="Supplies road friction & RF/XGBoost weather context"
+          status="LIVE API"
         />
 
         <StreamCard
           num="3"
-          title="WEATHER"
-          icon={RiRainyFill}
-          metric={m.weather_temp_c !== null && m.weather_temp_c !== undefined ? `${m.weather_temp_c}°C · Open-Meteo` : "Waiting for weather"}
-          barColor="bg-[#10b981]"
-          status="LIVE"
+          title="Corridor Speeds (LSTM)"
+          topic="sensor-events"
+          icon={RiRoadMapFill}
+          primaryVal={`${sensorP.observed_speed_kmh ?? lstmSpeed ?? 35} km/h (Drop ${sensorP.speed_drop_pct ?? 0}%)`}
+          roleDesc="Detects sudden bottleneck drops & drives 15m LSTM forecast"
+          status="SIMULATED"
         />
 
         <StreamCard
           num="4"
-          title="ROAD CORRIDORS"
-          icon={RiRoadMapFill}
-          metric={lstmSpeed ? `LSTM ${lstmSpeed} km/h (sim stream)` : "Corridor sim active"}
-          barColor="bg-[#f59e0b]"
+          title="Acoustic / Siren Array"
+          topic="audio-events"
+          icon={RiVolumeUpFill}
+          primaryVal={`${audioP.peak_db ?? 68.0} dB · ${audioP.acoustic_signature || 'SIM_URBAN_FLOW'}`}
+          roleDesc="Confirms crash impact spikes (>94 dB) & emergency sirens"
           status="SIMULATED"
         />
 
         <StreamCard
           num="5"
-          title="AUDIO TELEMETRY"
-          icon={RiVolumeUpFill}
-          metric={isBroker ? "Published on audio-events" : "Simulated acoustic signal"}
-          barColor="bg-[#ef4444]"
+          title="Ambulance Fleet GPS"
+          topic="gps-events"
+          icon={RiCompass3Fill}
+          primaryVal={`${m.ambulances_active ?? 5} OSM Units Tracking`}
+          roleDesc="Feeds Dijkstra origin coords & triggers signal Green-Wave"
           status="SIMULATED"
         />
 
         <StreamCard
           num="6"
-          title="SPARK FUSION"
+          title="Spark Joined Vector"
+          topic="fused-events"
           icon={RiDatabase2Fill}
-          metric={isSpark ? `${m.spark_fused_count || 0} joined vectors` : (m.events_processed ? `${m.events_processed} ticks` : "Waiting")}
-          barColor="bg-[#8b5cf6]"
+          primaryVal={isSpark
+            ? `${m.spark_fused_count || 0} Joined · Partition ${fusedP.partition ?? 0} Offset ${fusedP.offset ?? '—'}`
+            : `Waiting for Spark (±30s 4-stream join)`}
+          roleDesc="8-feature MLlib VectorAssembler output triggering severity ML"
           status={isSpark ? "KAFKA+SPARK" : "REPLAY"}
+          accentBorder={isSpark ? "border-[#7c3aed] bg-[#faf5ff]" : "border-[#d6d3c7]"}
         />
+      </div>
+
+      <div className="mt-2 pt-1.5 border-t border-[#eceae0] flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-[#4a505c]">
+        <strong className="text-[#14171a]">DATA FLOW:</strong>
+        <span>Streams (1+2+3+4)</span>
+        <RiArrowRightLine size={12} />
+        <span className="text-[#7c3aed] font-bold">Spark 2s-Bucket Inner Join</span>
+        <RiArrowRightLine size={12} />
+        <span>fused-events (8 features)</span>
+        <RiArrowRightLine size={12} />
+        <span className="text-[#c92a2a] font-bold">RF + XGBoost Severity + Dijkstra</span>
       </div>
     </div>
   );

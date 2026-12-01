@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { RiRadarLine } from 'react-icons/ri';
 
-const IntersectionSimulation = ({ intersectionState }) => {
+const IntersectionSimulation = ({ intersectionState, onSignalOverride }) => {
   const canvasRef = useRef(null);
   const [logs, setLogs] = useState([]);
   const [densitiesState, setDensitiesState] = useState({ North: 1, South: 1, East: 2, West: 1 });
@@ -193,17 +193,17 @@ const IntersectionSimulation = ({ intersectionState }) => {
             <RiRadarLine className="animate-spin" style={{ animationDuration: '6s' }} size={16} />
             <span className="font-bold">SYNCED SIGNAL AI: {intersectionState?.corridor_name || 'CENTRAL DELHI JUNCTION'}</span>
           </div>
-          <div className="flex items-center gap-4 text-[11px]">
-            {intersectionState?.preemption_active && (
-              <span className="px-2 py-0.5 bg-emerald-600 text-white rounded font-bold animate-pulse">
-                GREEN WAVE ({intersectionState.preemption_unit})
-              </span>
-            )}
-            <span className="flex items-center gap-1.5">
+          <div className="flex items-center gap-3 text-[11px]">
+            <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+              intersectionState?.preemption_active ? 'bg-emerald-600 text-white animate-pulse' : 'bg-sky-700 text-white'
+            }`}>
+              {intersectionState?.mode_label || (intersectionState?.preemption_active ? `GREEN WAVE (${intersectionState.preemption_unit})` : 'ADAPTIVE QUEUE BALANCING')}
+            </span>
+            <span className="flex items-center gap-1.5 text-white">
               <span className={`w-2 h-2 rounded-full ${lightsState.North === 'GREEN' ? 'bg-emerald-400' : 'bg-rose-500'}`} />
               N/S: <strong>{lightsState.North}</strong>
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 text-white">
               <span className={`w-2 h-2 rounded-full ${lightsState.East === 'GREEN' ? 'bg-emerald-400' : 'bg-rose-500'}`} />
               E/W: <strong>{lightsState.East}</strong>
             </span>
@@ -217,23 +217,26 @@ const IntersectionSimulation = ({ intersectionState }) => {
           className="border border-gray-800 bg-[#0a0d14] max-w-full"
         />
 
-        <div className="w-full pt-2 mt-2 border-t border-gray-800 flex flex-wrap justify-between text-[11px] font-mono text-gray-300">
-          <span>Backend Reason: <strong className="text-amber-300">{intersectionState?.reason || 'Syncing WebSocket telemetry...'}</strong></span>
+        <div className="w-full pt-2 mt-2 border-t border-gray-800 flex flex-wrap justify-between gap-2 text-[11px] font-mono text-gray-300">
+          <span>Controller Decision: <strong className="text-amber-300">{intersectionState?.reason || 'Syncing WebSocket telemetry...'}</strong></span>
           <span>LSTM Corridor Speed: <strong className="text-cyan-300">{intersectionState?.lstm_corridor_speed_kmh ?? '—'} km/h</strong></span>
         </div>
       </div>
 
       {/* Right Control Telemetry */}
-      <div className="w-full lg:w-80 arch-panel border border-[#c8c5b8] bg-[#fcfbf9] p-4 flex flex-col gap-3 font-mono text-xs">
+      <div className="w-full lg:w-96 arch-panel border border-[#c8c5b8] bg-[#fcfbf9] p-4 flex flex-col gap-3 font-mono text-xs">
         <div className="font-bold text-[#14171a] border-b border-[#dad7cb] pb-2 uppercase">
-          BACKEND-DRIVEN SIGNAL QUEUES
+          WHAT THIS SIGNAL CONTROLLER DOES
         </div>
+        <p className="text-[11px] font-sans text-[#4a505c] leading-snug">
+          Every 2.5s the backend balances <strong>N/S vs E/W queue loads</strong> computed from live YOLO vehicle counts + LSTM corridor delays, and automatically triggers <strong>Green-Wave Preemption</strong> whenever an ambulance is dispatched.
+        </p>
 
         <div className="grid grid-cols-2 gap-2">
           {Object.entries(densitiesState).map(([dir, val]) => (
-            <div key={dir} className="p-2.5 bg-[#f4f3ee] border border-[#d6d3c7] rounded">
+            <div key={dir} className="p-2 bg-[#f4f3ee] border border-[#d6d3c7] rounded">
               <div className="text-[10px] text-[#5c6370] uppercase">{dir} Approach</div>
-              <div className="text-lg font-bold text-[#14171a]">{val} <span className="text-[10px] font-normal">idx</span></div>
+              <div className="text-base font-bold text-[#14171a]">{val} <span className="text-[10px] font-normal text-[#5c6370]">veh queued</span></div>
               <div className={`text-[10px] font-bold ${lightsState[dir] === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}`}>
                 SIGNAL: {lightsState[dir]}
               </div>
@@ -241,12 +244,22 @@ const IntersectionSimulation = ({ intersectionState }) => {
           ))}
         </div>
 
-        <div className="p-2.5 bg-white border border-[#d6d3c7] rounded text-[11px] space-y-1">
-          <div className="font-bold text-[#14171a]">Live Telemetry Inputs:</div>
-          <div>YOLO Vehicles Observed: <strong>{intersectionState?.yolo_vehicles_observed ?? 0}</strong></div>
-          <div>Diversion Active: <strong>{intersectionState?.diversion_active ? 'YES (Bypass Plotted)' : 'NO'}</strong></div>
-          <div>Last Updated: <strong>{intersectionState?.updated_at || 'Pending'}</strong></div>
+        {/* Formula Breakdown */}
+        <div className="p-2.5 bg-[#f8fafc] border border-[#cbd5e1] rounded text-[10px] space-y-1">
+          <div className="font-bold text-[#14171a]">Live Queue Calculation Formula:</div>
+          <div>N/S Queue: <code>{intersectionState?.formula_breakdown?.ns_formula || 'yolo_veh + ns_delay // 2'}</code></div>
+          <div>E/W Queue: <code>{intersectionState?.formula_breakdown?.ew_formula || '3 + ew_delay / 2'}</code></div>
+          <div>YOLO Vehicles: <strong>{intersectionState?.yolo_vehicles_observed ?? 0}</strong> · Diversion: <strong>{intersectionState?.diversion_active ? 'YES' : 'NO'}</strong></div>
         </div>
+
+        {/* Manual Demo Override Controls */}
+        {onSignalOverride && (
+          <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+            <button onClick={() => onSignalOverride('NS')} className="py-1.5 px-1 bg-[#15803d] hover:bg-[#166534] text-white rounded font-bold">Force N/S</button>
+            <button onClick={() => onSignalOverride('EW')} className="py-1.5 px-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded font-bold">Force E/W</button>
+            <button onClick={() => onSignalOverride(null)} className="py-1.5 px-1 bg-[#14171a] hover:bg-[#333] text-white rounded font-bold">Auto AI</button>
+          </div>
+        )}
 
         <div className="flex-1 bg-[#14171a] text-gray-200 p-2.5 rounded overflow-y-auto space-y-1.5 text-[10px]">
           <div className="text-cyan-400 font-bold uppercase border-b border-gray-800 pb-1">Signal Preemption Log</div>

@@ -213,8 +213,8 @@ def create_spark_streaming_pipeline():
                 cctv.time_bucket = weather.time_bucket AND
                 cctv.event_ts >= weather.event_ts - interval 30 seconds AND
                 cctv.event_ts <= weather.event_ts + interval 30 seconds AND
-                abs(cctv.lat - weather.lat) <= 0.02 AND
-                abs(cctv.lng - weather.lng) <= 0.02
+                abs(cctv.lat - weather.lat) <= 0.08 AND
+                abs(cctv.lng - weather.lng) <= 0.08
             """),
             "inner",
         )

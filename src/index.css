@@ -36,11 +36,13 @@
   background-size: 24px 24px;
 }
 
-/* Architectural Border Panel */
-.arch-panel {
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+/* Architectural Border Panel in components layer so Tailwind utilities (e.g. bg-[#14171a]) win cleanly */
+@layer components {
+  .arch-panel {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  }
 }
 
 .arch-header-badge {

@@ -2,12 +2,32 @@
 Telemetry Metrics, Corridor Forecasts & Kafka Topic Inspector Router
 """
 
+from typing import Optional
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 from backend.kafka_consumer import stream_engine
 from backend.weather_service import weather_service
 from backend.kafka_bridge import kafka_bridge
 
 router = APIRouter(prefix="/api", tags=["metrics"])
+
+
+class DemoControlRequest(BaseModel):
+    action: str  # advance_time | trigger_crash | toggle_auto_dispatch | set_speed | signal_override
+    minutes: Optional[int] = 5
+    multiplier: Optional[int] = 1
+    axis: Optional[str] = None
+
+
+@router.post("/demo/control")
+async def control_demo_simulation(req: DemoControlRequest):
+    """Demo & presentation controls: time-step advance, crash jump, automation toggle, signal override."""
+    return stream_engine.demo_control(
+        action=req.action,
+        minutes=req.minutes or 5,
+        multiplier=req.multiplier or 1,
+        axis=req.axis,
+    )
 
 
 @router.get("/weather/current")

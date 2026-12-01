@@ -100,12 +100,15 @@ async def health_check():
 async def websocket_telemetry_endpoint(websocket: WebSocket):
     await ws_manager.connect(websocket)
     # Immediately send initial full snapshot to the newly connected browser tab
+    from cctv.yolo_accident_analyzer import yolo_cctv_analyzer
     initial_payload = {
         'type': 'INITIAL_STATE',
         'ambulances': stream_engine.ambulances,
         'incidents': stream_engine.incidents,
         'events': stream_engine.events_log,
         'metrics': stream_engine.stream_metrics,
+        'cameras': yolo_cctv_analyzer.get_camera_network(),
+        'demo_state': stream_engine.get_demo_state(),
         'active_diversion': stream_engine.active_diversion,
         'intersection_state': stream_engine.intersection_state,
         'corridor_delays': stream_engine.corridor_delays,

@@ -190,5 +190,18 @@ export const apiService = {
       body: JSON.stringify(payload)
     });
     return await res.json();
+  },
+
+  async controlDemo(payload) {
+    try {
+      const res = await request('/api/demo/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      return await res.json();
+    } catch {
+      return null;
+    }
   }
 };

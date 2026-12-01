@@ -9,7 +9,9 @@ const Header = ({
   onOpenCitizenSos,
   incidents = [],
   events = [],
-  streamMetrics = null
+  streamMetrics = null,
+  demoState = null,
+  onDemoControl = null
 }) => {
   const m = streamMetrics || {};
   const tickerItems = incidents.length > 0
@@ -226,6 +228,59 @@ const Header = ({
           <span>➔ {incidents.length} ACTIVE IN MEMORY</span>
         </div>
       </div>
+
+      {/* Presentation & Demo Control Strip */}
+      {onDemoControl && (
+        <div className="bg-[#f4f3ee] border-t border-[#dad7cb] px-5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+          <div className="flex items-center gap-2 text-[#4a505c]">
+            <span className="font-bold text-[#14171a]">DEMO &amp; TIME CONTROLS:</span>
+            <span>Sim Clock: <strong className="text-[#0284c7]">{demoState?.sim_time || currentTime}</strong></span>
+            {demoState?.sim_clock_offset_minutes > 0 && (
+              <span className="px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 font-bold">
+                +{demoState.sim_clock_offset_minutes}m ahead
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => onDemoControl('advance_time', { minutes: 5 })}
+              className="px-2 py-0.5 rounded bg-white hover:bg-blue-50 border border-[#c8c5b8] text-[#14171a] font-bold"
+              title="Advance simulation clock by +5 min, step LSTM histories, signals, and ambulances"
+            >
+              ⏩ +5m TIME STEP
+            </button>
+            <button
+              onClick={() => onDemoControl('trigger_crash')}
+              className="px-2 py-0.5 rounded bg-[#c92a2a] hover:bg-[#b02525] text-white font-bold"
+              title="Jump CCTV network to a real crash clip frame and trigger Kafka/Spark incident flow"
+            >
+              🚨 TRIGGER CRASH CLIP
+            </button>
+            <button
+              onClick={() => onDemoControl('set_speed', { multiplier: demoState?.demo_speed_multiplier > 1 ? 1 : 3 })}
+              className={`px-2 py-0.5 rounded border font-bold ${
+                demoState?.demo_speed_multiplier > 1
+                  ? 'bg-[#7c3aed] text-white border-[#6d28d9]'
+                  : 'bg-white text-[#14171a] border-[#c8c5b8]'
+              }`}
+            >
+              ⚡ SPEED: {demoState?.demo_speed_multiplier || 1}×
+            </button>
+            <button
+              onClick={() => onDemoControl('toggle_auto_dispatch')}
+              className={`px-2 py-0.5 rounded border font-bold ${
+                demoState?.auto_dispatch_enabled
+                  ? 'bg-[#15803d] text-white border-[#166534]'
+                  : 'bg-amber-50 text-amber-900 border-amber-300'
+              }`}
+              title="Toggle between Human Approval vs Autonomous Ambulance Dispatch"
+            >
+              {demoState?.auto_dispatch_enabled ? '🤖 AUTO-DISPATCH: ON' : '👤 MODE: MANUAL REVIEW'}
+            </button>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

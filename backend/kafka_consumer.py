@@ -85,7 +85,30 @@ class CityPulseStreamEngine:
         self.is_running = False
         self._last_camera_incident_at = 0.0
         self._next_video_incident_id = 102
+        self.auto_dispatch_enabled = False
+        self.demo_speed_multiplier = 1
+        self.sim_clock_offset_minutes = 0
+        self.manual_signal_override = None  # None | 'NS' | 'EW'
         self._refresh_corridor_forecasts()
+
+    def get_demo_state(self) -> dict:
+        from datetime import timedelta
+        sim_dt = datetime.now() + timedelta(minutes=self.sim_clock_offset_minutes)
+        return {
+            'auto_dispatch_enabled': self.auto_dispatch_enabled,
+            'demo_speed_multiplier': self.demo_speed_multiplier,
+            'sim_clock_offset_minutes': self.sim_clock_offset_minutes,
+            'sim_time': sim_dt.strftime("%H:%M:%S"),
+            'manual_signal_override': self.manual_signal_override,
+        }
+
+    def _effective_hour(self) -> int:
+        from datetime import timedelta
+        return (datetime.now() + timedelta(minutes=self.sim_clock_offset_minutes)).hour
+
+    def _effective_time_str(self) -> str:
+        from datetime import timedelta
+        return (datetime.now() + timedelta(minutes=self.sim_clock_offset_minutes)).strftime("%H:%M:%S")
 
     def _refresh_corridor_forecasts(self):
         """Compute rolling LSTM 15-min forecasts and derived travel delays across all 5 Delhi corridors."""
@@ -110,9 +133,12 @@ class CityPulseStreamEngine:
                 'corridor': c['name'],
                 'lat': c['lat'],
                 'lng': c['lng'],
+                'free_flow_kmh': base,
                 'current_kmh': cur_speed,
+                'history_5_steps': [round(float(x), 1) for x in hist],
                 'lstm_15m_kmh': lstm_15m,
                 'delay_minutes': delay_min,
+                'delay_formula': f"(3.0km / {lstm_15m} - 3.0km / {base}) * 60 = +{delay_min} min",
                 'axis': c['axis'],
                 'severity': 'high' if delay_min >= 8 else ('medium' if delay_min >= 3 else 'low'),
             })
@@ -154,26 +180,44 @@ class CityPulseStreamEngine:
             ew_light = 'RED' if ns_priority else 'GREEN'
             preempt = True
             unit_id = active_dispatch['id']
+            mode_label = "GREEN WAVE PREEMPTION"
             reason = f"GREEN WAVE PREEMPTION for {unit_id} (ETA {active_dispatch['eta']})"
+        elif self.manual_signal_override in ('NS', 'EW'):
+            ns_light = 'GREEN' if self.manual_signal_override == 'NS' else 'RED'
+            ew_light = 'RED' if self.manual_signal_override == 'NS' else 'GREEN'
+            preempt = False
+            unit_id = None
+            mode_label = f"OPERATOR OVERRIDE ({self.manual_signal_override})"
+            reason = f"Operator forced {self.manual_signal_override} GREEN phase for demo"
         else:
             preempt = False
             unit_id = None
+            mode_label = "ADAPTIVE QUEUE BALANCING"
             if ns_q >= ew_q:
                 ns_light, ew_light = 'GREEN', 'RED'
-                reason = f"Adaptive Priority -> N/S Corridor (Queue {ns_q} veh, LSTM {lstm_speed_kmh} km/h)"
+                reason = f"Adaptive Priority -> N/S Corridor (NS Queue {ns_q} >= EW {ew_q}, LSTM {lstm_speed_kmh} km/h)"
             else:
                 ns_light, ew_light = 'RED', 'GREEN'
-                reason = f"Adaptive Priority -> E/W Corridor (Queue {ew_q} veh, LSTM {lstm_speed_kmh} km/h)"
+                reason = f"Adaptive Priority -> E/W Corridor (EW Queue {ew_q} > NS {ns_q}, LSTM {lstm_speed_kmh} km/h)"
 
         self.intersection_state = {
             'corridor_name': 'India Gate C-Hexagon / AIIMS Corridor',
             'ns_light': ns_light,
             'ew_light': ew_light,
+            'mode_label': mode_label,
             'densities': {
                 'North': max(1, ns_q // 2 + (ns_q % 2)),
                 'South': max(1, ns_q // 2),
                 'East': max(1, ew_q // 2 + (ew_q % 2)),
                 'West': max(1, ew_q // 2),
+            },
+            'formula_breakdown': {
+                'ns_queue': ns_q,
+                'ew_queue': ew_q,
+                'ns_delay_min': ns_delay,
+                'ew_delay_min': ew_delay,
+                'ns_formula': f"min(12, max(1, yolo_veh({yolo_veh}) + ns_delay({ns_delay})//2)) = {ns_q}",
+                'ew_formula': f"min(12, max(1, round(3 + ew_delay({ew_delay})/2))) = {ew_q}",
             },
             'preemption_active': preempt,
             'preemption_unit': unit_id,
@@ -181,7 +225,7 @@ class CityPulseStreamEngine:
             'lstm_corridor_speed_kmh': lstm_speed_kmh,
             'yolo_vehicles_observed': yolo_veh,
             'diversion_active': self.diversion_enabled,
-            'updated_at': datetime.now().strftime("%H:%M:%S"),
+            'updated_at': self._effective_time_str(),
         }
 
     def compute_and_activate_diversion(self, incident_id: str | None = None) -> dict:
@@ -208,13 +252,57 @@ class CityPulseStreamEngine:
         self.events_log = self.events_log[:50]
         return div
 
-    def _create_video_candidate(self, cctv_data: dict, live_w: dict, source: str, spark_meta: dict | None = None) -> bool:
-        """Turn a camera heuristic into an explicitly review-required candidate."""
-        if not cctv_data.get('collision_flag'):
+    def _evaluate_multimodal_severity(self, xgb_result: dict, cctv_data: dict, spark_meta: dict | None) -> tuple[int, str, dict]:
+        """Combine Model 2 (XGBoost SMOTE) with live Vision IoU, vehicle count, speed drop, and acoustic peak."""
+        xgb_level = int(xgb_result['severity_level'])
+        xgb_label = xgb_result['severity_label']
+        probas = xgb_result.get('probabilities', [0.0, 1.0, 0.0, 0.0])
+        vision_score = float(cctv_data.get('anomaly_score', 0.15))
+        veh_count = int(cctv_data.get('vehicles_detected', 0))
+        speed_drop = float((spark_meta or {}).get('speed_drop_pct') or 0.0)
+        peak_db = float((spark_meta or {}).get('acoustic_peak_db') or 68.0)
+
+        final_level = xgb_level
+        rule_reasons = [f"XGBoost SMOTE v2 base = {xgb_label} (Lv.{xgb_level})"]
+
+        if vision_score >= 0.88 or speed_drop >= 45.0 or peak_db >= 90.0:
+            if final_level < 3:
+                final_level = 3
+            rule_reasons.append(f"Escalated to High (Lv.3): Vision IoU anomaly={vision_score:.2f}, speed_drop={speed_drop:.1f}%, peak={peak_db:.1f} dB")
+
+        if vision_score >= 0.90 and (veh_count >= 3 or speed_drop >= 60.0 or peak_db >= 94.0):
+            final_level = 4
+            rule_reasons.append(f"Escalated to Critical (Lv.4): Multi-vehicle overlap (veh={veh_count}) + severe impact envelope")
+
+        level_names = {1: 'Low', 2: 'Moderate', 3: 'High', 4: 'Critical'}
+        final_label = level_names.get(final_level, xgb_label)
+        breakdown = {
+            'xgb_base_level': xgb_level,
+            'xgb_base_label': xgb_label,
+            'xgb_probabilities': {
+                'Low': round(float(probas[0]) * 100, 1),
+                'Moderate': round(float(probas[1]) * 100, 1),
+                'High': round(float(probas[2]) * 100, 1),
+                'Critical': round(float(probas[3]) * 100, 1),
+            },
+            'vision_anomaly_score': round(vision_score, 3),
+            'vehicles_detected': veh_count,
+            'speed_drop_pct': round(speed_drop, 1),
+            'acoustic_peak_db': round(peak_db, 1),
+            'final_level': final_level,
+            'final_label': final_label,
+            'rule_reasons': rule_reasons,
+        }
+        return final_level, final_label, breakdown
+
+    def _create_video_candidate(self, cctv_data: dict, live_w: dict, source: str, spark_meta: dict | None = None, bypass_cooldown: bool = False) -> bool:
+        """Turn a camera heuristic into an incident candidate with full calculation trace."""
+        if not cctv_data.get('collision_flag') and not bypass_cooldown:
             return False
-        if time.monotonic() - self._last_camera_incident_at < 20:
+        if not bypass_cooldown and (time.monotonic() - self._last_camera_incident_at < 20):
             return False
 
+        eff_hour = self._effective_hour()
         features = {
             'Temperature(F)': live_w['temperature_f'],
             'Humidity(%)': live_w['humidity_pct'],
@@ -222,43 +310,63 @@ class CityPulseStreamEngine:
             'Wind_Speed(mph)': live_w['wind_speed_mph'],
             'Precipitation(in)': live_w['precipitation_in'],
             'Traffic_Signal': 0, 'Junction': 0, 'Crossing': 0,
-            'Is_Day': 1 if 6 <= datetime.now().hour <= 18 else 0,
-            'Hour': datetime.now().hour,
+            'Is_Day': 1 if 6 <= eff_hour <= 18 else 0,
+            'Hour': eff_hour,
             'DayOfWeek': datetime.now().weekday(), 'Month': datetime.now().month,
         }
         rf_result = ml_engine.predict_incident(features)
         xgb_result = ml_engine.predict_severity(features)
         pred_speed = self._refresh_corridor_forecasts()
-        now_str = datetime.now().strftime("%H:%M:%S")
+        now_str = self._effective_time_str()
+        lat = float(cctv_data.get('lat', 28.6129))
+        lng = float(cctv_data.get('lng', 77.2295))
+        sev_level, sev_label, sev_breakdown = self._evaluate_multimodal_severity(xgb_result, cctv_data, spark_meta)
+        selection = self.select_best_ambulance(lat, lng, pred_speed)
+        rec_amb = selection['ambulance']
+        rec_route = selection['route']
 
         ml_meta = {
             'rf_confidence': round(rf_result['incident_probability'] * 100, 1),
-            'xgb_severity': xgb_result['severity_label'],
+            'xgb_severity': sev_label,
             'predicted_speed_15m': pred_speed,
             'forecast_data_source': 'rolling_corridor_telemetry_plus_synthetic_lstm',
+            'camera_id': cctv_data.get('camera_id', 'CAM-DEL-IG-01'),
             'camera_anomaly_score': cctv_data['anomaly_score'],
             'camera_video_file': cctv_data.get('video_file', yolo_cctv_analyzer.current_video_name),
             'camera_frame_num': cctv_data.get('frame_num'),
-            'manual_review_required': True,
+            'manual_review_required': not self.auto_dispatch_enabled,
+            'recommended_unit': rec_amb['id'],
+            'recommended_eta_min': rec_route['eta_minutes'],
+            'recommended_distance_m': rec_route['distance_meters'],
+            'calculation_trace': {
+                'rf_input_features': features,
+                'rf_incident_probability_pct': round(rf_result['incident_probability'] * 100, 1),
+                'severity_breakdown': sev_breakdown,
+                'lstm_corridor_speed_15m': pred_speed,
+                'candidate_unit_etas': selection.get('all_unit_etas', []),
+                'yolo_iou_pairs': yolo_cctv_analyzer.latest_analysis.get('iou_pairs', [])[:5],
+                'yolo_detections_count': yolo_cctv_analyzer.latest_analysis.get('vehicles_detected', 0),
+                'automation_mode': 'AUTO_DISPATCH' if self.auto_dispatch_enabled else 'OPERATOR_APPROVAL_REQUIRED',
+            },
         }
         if spark_meta:
             ml_meta.update(spark_meta)
 
+        inc_id = f"INC-CCTV-{self._next_video_incident_id:04d}"
         incident = {
-            'id': f"INC-CCTV-{self._next_video_incident_id:04d}",
+            'id': inc_id,
             'type': 'Possible Road Incident',
-            'severity': xgb_result['severity_level'],
-            'severity_label': xgb_result['severity_label'],
-            'lat': float(cctv_data.get('lat', 28.6129)),
-            'lng': float(cctv_data.get('lng', 77.2295)),
+            'severity': sev_level,
+            'severity_label': sev_label,
+            'lat': lat,
+            'lng': lng,
             'road': cctv_data.get('road', 'India Gate C-Hexagon (Recorded CCTV Replay)'),
             'description': (
-                f"{source}: YOLOv8 overlap heuristic flagged frame "
-                f"{cctv_data.get('frame_num', 'unknown')} in {cctv_data.get('video_file', 'camera stream')}. "
-                "Manual review required."
+                f"{source} [{cctv_data.get('camera_id', 'CAM')}]: YOLOv8 overlap flagged frame "
+                f"{cctv_data.get('frame_num', 'unknown')} in {cctv_data.get('video_file', 'camera stream')}."
             ),
             'timestamp': now_str,
-            'status': 'Candidate',
+            'status': 'Auto-Dispatched' if (self.auto_dispatch_enabled and sev_level >= 3) else 'Needs Operator Review',
             'source': source,
             'ml_metadata': ml_meta,
         }
@@ -271,12 +379,18 @@ class CityPulseStreamEngine:
         self.active_diversion = delhi_router.compute_diversion_corridor(
             incident['lat'], incident['lng'], predicted_speed_kmh=pred_speed
         )
+
+        # If operator enabled Full Autonomous Mode and severity >= High, dispatch lowest-ETA ambulance automatically
+        if self.auto_dispatch_enabled and sev_level >= 3:
+            self.dispatch_ambulance(rec_amb['id'], inc_id, lat, lng)
+            self.diversion_enabled = True
+
         self.events_log.insert(0, {
             'id': f"EVT-{len(self.events_log)+1:03d}",
             'time': now_str,
             'type': 'CCTV_REPLAY' if 'spark' not in source else 'INCIDENTS',
-            'title': f"Video Candidate ({xgb_result['severity_label']}) via {source}",
-            'desc': f"{cctv_data.get('video_file', 'camera')} frame {cctv_data.get('frame_num', '?')} | IoU Anomaly {cctv_data['anomaly_score']}",
+            'title': f"[{sev_label.upper()}] {cctv_data.get('camera_id', 'CAM')} via {source}",
+            'desc': f"{cctv_data.get('video_file', 'camera')} frame {cctv_data.get('frame_num', '?')} | IoU Anomaly {cctv_data['anomaly_score']} | Rec: {rec_amb['id']} ({rec_route['eta_minutes']}m)",
             'highlight': True,
             'source': source,
         })
@@ -351,6 +465,18 @@ class CityPulseStreamEngine:
         amb['route_idx'] = 0
         amb['nodes_traversed'] = route_data['nodes_traversed']
         amb['distance_meters'] = route_data['distance_meters']
+        amb['dijkstra_trace'] = {
+            'origin': [round(amb['lat'], 5), round(amb['lng'], 5)],
+            'destination': [round(dest_lat, 5), round(dest_lng, 5)],
+            'rain_friction_factor': round(rain_factor, 3),
+            'predicted_corridor_speed_kmh': predicted_speed,
+            'penalized_edges': route_data.get('penalized_edges', 0),
+            'distance_meters': route_data['distance_meters'],
+            'eta_seconds': route_data['eta_seconds'],
+            'eta_minutes': route_data['eta_minutes'],
+            'nodes_traversed': route_data['nodes_traversed'],
+            'formula': f"(Length / max(Speed*0.27778, 2.0)) * {rain_factor:.2f} * IncidentPenalty",
+        }
         self._refresh_corridor_forecasts()
 
         event = {
@@ -384,11 +510,12 @@ class CityPulseStreamEngine:
         }
 
     def select_best_ambulance(self, dest_lat: float, dest_lng: float, predicted_speed_kmh: float) -> dict:
-        """Choose the available ambulance with the shortest graph travel time."""
+        """Choose the available ambulance with the shortest graph travel time and retain ETA comparison."""
         available = [a for a in self.ambulances if a['status'] == 'Patrolling'] or self.ambulances
         live_w = weather_service.get_current_weather()
         rain_factor = 1.0 + (live_w.get('rain_mm', 0.0) * 0.05)
         options = []
+        all_unit_etas = []
         for ambulance in available:
             route = delhi_router.compute_dijkstra_route(
                 ambulance['lat'], ambulance['lng'], dest_lat, dest_lng,
@@ -397,8 +524,15 @@ class CityPulseStreamEngine:
                 incident_zones=self.incidents,
             )
             options.append((route['eta_seconds'], ambulance, route))
+            all_unit_etas.append({
+                'ambulance_id': ambulance['id'],
+                'eta_minutes': route['eta_minutes'],
+                'distance_meters': route['distance_meters'],
+                'nodes': route['nodes_traversed'],
+            })
+        all_unit_etas.sort(key=lambda x: x['eta_minutes'])
         _, selected, route = min(options, key=lambda item: item[0])
-        return {'ambulance': selected, 'route': route}
+        return {'ambulance': selected, 'route': route, 'all_unit_etas': all_unit_etas}
 
     def notify_hospital(self, incident_id: str, hospital_name: str = "AIIMS Trauma Centre") -> dict:
         now_str = datetime.now().strftime("%H:%M:%S")
@@ -524,6 +658,53 @@ class CityPulseStreamEngine:
             'dispatch': dispatch_result,
         }
 
+    def demo_control(self, action: str, minutes: int = 5, multiplier: int = 1, axis: str | None = None) -> dict:
+        """Interactive presentation controls: advance time, trigger crash clip, toggle automation/speed/signals."""
+        act = (action or "").lower()
+        if act == "advance_time":
+            steps = max(1, minutes // 5)
+            self.sim_clock_offset_minutes += int(minutes)
+            for _ in range(steps):
+                self._refresh_corridor_forecasts()
+                for amb in self.ambulances:
+                    if amb['status'] == 'Dispatched' and amb.get('route_coords'):
+                        route = amb['route_coords']
+                        amb['route_idx'] = min(len(route) - 1, amb.get('route_idx', 0) + 4)
+                        pt = route[amb['route_idx']]
+                        amb['lat'], amb['lng'] = pt[0], pt[1]
+                        rem = len(route) - 1 - amb['route_idx']
+                        if rem <= 0:
+                            amb['status'], amb['eta'] = 'On Scene', 'On Scene'
+                        else:
+                            amb['eta'] = f"{max(0.5, round(rem * 0.15, 1))} min"
+            self.events_log.insert(0, {
+                'id': f"EVT-{len(self.events_log)+1:03d}",
+                'time': self._effective_time_str(),
+                'type': 'SYSTEM',
+                'title': f"Demo Clock Advanced +{minutes}m (Sim Time: {self._effective_time_str()})",
+                'desc': "Refreshed 5-step corridor LSTM windows, intersection signals, and ambulance positions.",
+                'highlight': False,
+            })
+            self.events_log = self.events_log[:50]
+        elif act == "trigger_crash":
+            cctv_data = yolo_cctv_analyzer.jump_to_crash_demo()
+            live_w = weather_service.get_current_weather()
+            self._create_video_candidate(
+                cctv_data,
+                live_w,
+                'apache_spark_fused_event' if self.stream_metrics['spark_connected'] else 'demo_crash_replay',
+                spark_meta={'observed_speed_kmh': 18.5, 'speed_drop_pct': 61.5, 'acoustic_peak_db': 95.8},
+                bypass_cooldown=True,
+            )
+        elif act == "toggle_auto_dispatch":
+            self.auto_dispatch_enabled = not self.auto_dispatch_enabled
+        elif act == "set_speed":
+            self.demo_speed_multiplier = max(1, min(4, int(multiplier)))
+        elif act == "signal_override":
+            self.manual_signal_override = axis if axis in ('NS', 'EW') else None
+            self._refresh_corridor_forecasts()
+        return {'status': 'success', 'demo_state': self.get_demo_state(), 'intersection_state': self.intersection_state}
+
     async def start(self):
         """Continuous stream loop driving YOLO frames, corridor updates, Kafka publishing & WS broadcast."""
         self.is_running = True
@@ -565,14 +746,15 @@ class CityPulseStreamEngine:
                 self.stream_metrics['cctv_fps'] = cctv_data.get('fps', 0.0)
 
                 # 4. Prepare multi-modal telemetry packets for Apache Kafka + Spark
+                now_str = self._effective_time_str()
                 cctv_event = {
                     'event_id': f"cctv-{event_counter}",
-                    'camera_id': 'CAM-DEL-IG-01',
+                    'camera_id': cctv_data.get('camera_id', 'CAM-DEL-IG-01'),
                     'video_file': cctv_data.get('video_file'),
                     'frame_num': cctv_data.get('frame_num', 0),
-                    'lat': 28.6129,
-                    'lng': 77.2295,
-                    'road': 'India Gate C-Hexagon (Recorded CCTV Replay)',
+                    'lat': float(cctv_data.get('lat', 28.6129)),
+                    'lng': float(cctv_data.get('lng', 77.2295)),
+                    'road': cctv_data.get('road', 'India Gate C-Hexagon (Recorded CCTV Replay)'),
                     'vehicles_detected': cctv_data.get('vehicles_detected', 0),
                     'anomaly_score': float(cctv_data.get('anomaly_score', 0.15)),
                     'collision_flag': bool(cctv_data.get('collision_flag', False)),
@@ -582,8 +764,8 @@ class CityPulseStreamEngine:
                 weather_event = {
                     'event_id': f"weather-{event_counter}",
                     'station_id': 'OPEN_METEO_DELHI',
-                    'lat': 28.6129,
-                    'lng': 77.2295,
+                    'lat': 28.6139,
+                    'lng': 77.2150,
                     'timestamp': now_iso,
                     'temperature_f': live_w['temperature_f'],
                     'humidity_pct': live_w['humidity_pct'],
@@ -609,7 +791,7 @@ class CityPulseStreamEngine:
                 audio_event = {
                     'event_id': f"audio-{event_counter}",
                     'mic_id': 'MIC-SIM-IG-01',
-                    'location': 'India Gate C-Hexagon',
+                    'location': cctv_data.get('road', 'India Gate C-Hexagon'),
                     'timestamp': now_iso,
                     'ambient_db': round(random.uniform(62.0, 69.0), 1),
                     'peak_db': 96.4 if is_crash_audio else (88.2 if is_siren else round(random.uniform(65.0, 74.0), 1)),
@@ -682,6 +864,9 @@ class CityPulseStreamEngine:
                     'events': self.events_log,
                     'metrics': self.stream_metrics,
                     'cctv_analysis': cctv_data,
+                    'cameras': yolo_cctv_analyzer.get_camera_network(),
+                    'demo_state': self.get_demo_state(),
+                    'latest_kafka_payloads': self.latest_kafka_payloads,
                     'active_diversion': self.active_diversion,
                     'intersection_state': self.intersection_state,
                     'corridor_delays': self.corridor_delays,
@@ -689,7 +874,7 @@ class CityPulseStreamEngine:
                 })
 
                 event_counter += 1
-                await asyncio.sleep(2.5)
+                await asyncio.sleep(max(0.7, 2.5 / max(1, self.demo_speed_multiplier)))
             except Exception as e:
                 print(f"[!] Error in CityPulse stream loop: {e}")
                 await asyncio.sleep(2.0)

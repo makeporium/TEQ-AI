@@ -12,6 +12,7 @@ import os
 import cv2
 import time
 import math
+import random
 from typing import Dict, Any, List, Optional
 from ultralytics import YOLO
 
@@ -20,6 +21,16 @@ VEHICLE_CLASSES = {2: 'car', 3: 'motorcycle', 5: 'bus', 7: 'truck'}
 DEFAULT_VIDEO_DIR = "All datasets/CCTV/RoadAccidents"
 NORMAL_VIDEO_DIR = "All datasets/CCTV/Normal Road"
 PREVIEW_OUTPUT_PATH = "public/cctv_live_frame.jpg"
+
+# Central Delhi CCTV Camera Grid (within cached OSMnx network bounding box)
+DELHI_CAMERAS = [
+    {"camera_id": "CAM-DEL-IG-01", "road": "India Gate C-Hexagon", "lat": 28.6129, "lng": 77.2295},
+    {"camera_id": "CAM-DEL-CP-02", "road": "Connaught Outer Circle", "lat": 28.6315, "lng": 77.2167},
+    {"camera_id": "CAM-DEL-BK-03", "road": "Barakhamba Road", "lat": 28.6295, "lng": 77.2285},
+    {"camera_id": "CAM-DEL-ITO-04", "road": "ITO Junction", "lat": 28.6289, "lng": 77.2400},
+    {"camera_id": "CAM-DEL-LD-05", "road": "Lodhi Road Corridor", "lat": 28.5890, "lng": 77.2210},
+    {"camera_id": "CAM-DEL-CK-06", "road": "Chanakyapuri Corridor", "lat": 28.5990, "lng": 77.1950},
+]
 
 
 class YoloAccidentAnalyzer:
@@ -30,7 +41,24 @@ class YoloAccidentAnalyzer:
         self.current_video_idx = 0
         self.current_video_name = "None"
         self.current_video_path = None
+        self.current_camera = dict(DELHI_CAMERAS[0])
+        self._ticks_on_clip = 0
+        self.frame_stride = 12  # Advance ~0.4s per 2.5s tick during live rotation; 1 when manual stepping
         self.video_files = self._discover_videos()
+        self.camera_states: Dict[str, Dict[str, Any]] = {
+            cam["camera_id"]: {
+                **cam,
+                "video_file": "Standby",
+                "category": "Standby",
+                "vehicles_detected": 0,
+                "anomaly_score": 0.15,
+                "collision_flag": False,
+                "frame_num": 0,
+                "last_seen": "Waiting",
+                "active": (idx == 0),
+            }
+            for idx, cam in enumerate(DELHI_CAMERAS)
+        }
         self.cap = None
         self.prev_centroids: List[tuple] = []
         self.playback_mode = "playing"  # "playing" | "paused"
@@ -45,6 +73,10 @@ class YoloAccidentAnalyzer:
         self.latest_annotated_jpeg: Optional[bytes] = None
         self.latest_analysis: Dict[str, Any] = {
             'timestamp': time.strftime("%H:%M:%S"),
+            'camera_id': self.current_camera['camera_id'],
+            'road': self.current_camera['road'],
+            'lat': self.current_camera['lat'],
+            'lng': self.current_camera['lng'],
             'video_file': 'None',
             'category': 'Accident',
             'playback_mode': 'playing',
@@ -73,16 +105,32 @@ class YoloAccidentAnalyzer:
         self._open_next_video()
 
     def _discover_videos(self) -> List[str]:
-        """Discovers available CCTV accident videos."""
-        if not os.path.exists(DEFAULT_VIDEO_DIR):
-            return []
-        files = [
-            os.path.join(DEFAULT_VIDEO_DIR, f)
-            for f in os.listdir(DEFAULT_VIDEO_DIR)
-            if f.endswith('.mp4')
-        ]
-        files.sort()
+        """Discovers a mixed rotation of Accident and Normal CCTV videos."""
+        files = []
+        if os.path.exists(DEFAULT_VIDEO_DIR):
+            files.extend(
+                os.path.join(DEFAULT_VIDEO_DIR, f)
+                for f in sorted(os.listdir(DEFAULT_VIDEO_DIR))[:15]
+                if f.endswith('.mp4')
+            )
+        if os.path.exists(NORMAL_VIDEO_DIR):
+            files.extend(
+                os.path.join(NORMAL_VIDEO_DIR, f)
+                for f in sorted(os.listdir(NORMAL_VIDEO_DIR))[:12]
+                if f.endswith('.mp4')
+            )
+        random.shuffle(files)
         return files
+
+    def _assign_camera_for_video(self, video_name: str) -> Dict[str, Any]:
+        """Deterministically or rotationally map video clip onto one of the 6 Central Delhi cameras."""
+        cam = DELHI_CAMERAS[(abs(hash(video_name)) + self.current_video_idx) % len(DELHI_CAMERAS)]
+        self.current_camera = dict(cam)
+        return self.current_camera
+
+    def get_camera_network(self) -> List[Dict[str, Any]]:
+        """Returns latest state for all 6 monitored Central Delhi CCTV camera intersections."""
+        return list(self.camera_states.values())
 
     def _open_video_path(self, video_path: str):
         if self.cap:
@@ -98,15 +146,23 @@ class YoloAccidentAnalyzer:
         self.prev_centroids = []
         self._last_raw_frame = None
         self._last_frame_num = 0
-        print(f"[+] YOLO CCTV Engine opened video: {self.current_video_name} ({self.total_frames} frames @ {self.source_fps} FPS)")
+        self._ticks_on_clip = 0
+        self._assign_camera_for_video(self.current_video_name)
+        print(f"[+] YOLO CCTV Engine opened {self.current_video_name} on {self.current_camera['camera_id']} ({self.total_frames} frames @ {self.source_fps} FPS)")
 
     def _open_next_video(self):
-        """Opens next video in round-robin fashion."""
+        """Opens next random/rotating video in mixed Accident/Normal playlist."""
         if not self.video_files:
             return
-        video_path = self.video_files[self.current_video_idx % len(self.video_files)]
         self.current_video_idx += 1
+        video_path = random.choice(self.video_files) if len(self.video_files) > 1 else self.video_files[0]
+        if video_path == self.current_video_path and len(self.video_files) > 1:
+            video_path = self.video_files[self.current_video_idx % len(self.video_files)]
         self._open_video_path(video_path)
+        # Start near an interesting offset (~15%-40% into clip) rather than always frame 1
+        if self.total_frames > 60 and self.playback_mode == "playing":
+            start_pos = random.randint(min(20, self.total_frames // 5), max(25, self.total_frames // 2))
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, start_pos)
 
     def get_available_videos(self) -> List[Dict[str, Any]]:
         """Returns catalog of accident and normal videos for live evaluation."""
@@ -212,10 +268,35 @@ class YoloAccidentAnalyzer:
 
         return {'status': 'success', 'action': action, 'analysis': analysis}
 
+    def jump_to_crash_demo(self) -> Dict[str, Any]:
+        """Demo helper: switches to a busy Accident clip frame with multiple vehicles/overlap on a Delhi camera."""
+        acc_files = [p for p in self.video_files if "RoadAccidents" in p]
+        if not acc_files:
+            return self.process_next_frame(force_read=True)
+        chosen = random.choice(acc_files)
+        self._open_video_path(chosen)
+        best_res = None
+        probes = [15, 45, 90, 140, 200]
+        for pos in probes:
+            if pos >= max(1, self.total_frames):
+                continue
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
+            ret, frame = self.cap.read()
+            if not ret:
+                continue
+            res = self._analyze_frame(frame, int(self.cap.get(cv2.CAP_PROP_POS_FRAMES)))
+            if best_res is None or res.get("anomaly_score", 0) > best_res.get("anomaly_score", 0):
+                best_res = res
+                self._last_raw_frame = frame.copy()
+                self._last_frame_num = res["frame_num"]
+            if res.get("collision_flag"):
+                break
+        return best_res or self.process_next_frame(force_read=True)
+
     def process_next_frame(self, force_read: bool = False) -> Dict[str, Any]:
         """
         Reads next frame (unless paused and not forced), runs YOLOv8 + full math,
-        and returns structured detection/IoU metrics.
+        and returns structured detection/IoU metrics across rotating Delhi cameras.
         """
         if self.playback_mode == "paused" and not force_read and self._last_raw_frame is not None:
             return self.latest_analysis
@@ -225,9 +306,20 @@ class YoloAccidentAnalyzer:
             if not self.cap or not self.cap.isOpened():
                 return self.latest_analysis
 
+        # During live continuous play, rotate clips every 10 ticks and stride frames so multiple clips & cameras play
+        if self.playback_mode == "playing" and not force_read:
+            self._ticks_on_clip += 1
+            if self._ticks_on_clip > 10:
+                self._open_next_video()
+            elif self.total_frames > 0:
+                next_pos = min(max(0, self.total_frames - 1), self._last_frame_num + self.frame_stride)
+                if next_pos >= self.total_frames - 2:
+                    self._open_next_video()
+                else:
+                    self.cap.set(cv2.CAP_PROP_POS_FRAMES, next_pos)
+
         ret, frame = self.cap.read()
         if not ret:
-            # When inspecting a paused/stepped video loop inside same video or advance
             if self.current_video_path and self.playback_mode == "paused":
                 self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
             else:
@@ -428,8 +520,30 @@ class YoloAccidentAnalyzer:
             pass
 
         category = 'Normal Traffic' if 'Normal' in self.current_video_name else 'Accident'
+        now_ts = time.strftime("%H:%M:%S")
+        cam_id = self.current_camera['camera_id']
+        for cid, st in self.camera_states.items():
+            st['active'] = (cid == cam_id)
+        self.camera_states[cam_id] = {
+            **self.current_camera,
+            'video_file': self.current_video_name,
+            'category': category,
+            'vehicles_detected': n_veh,
+            'anomaly_score': round(anomaly_score, 3),
+            'collision_flag': collision_detected,
+            'max_iou': round(max_iou, 4),
+            'frame_num': frame_num,
+            'total_frames': self.total_frames,
+            'last_seen': now_ts,
+            'active': True,
+        }
+
         self.latest_analysis = {
-            'timestamp': time.strftime("%H:%M:%S"),
+            'timestamp': now_ts,
+            'camera_id': cam_id,
+            'road': self.current_camera['road'],
+            'lat': self.current_camera['lat'],
+            'lng': self.current_camera['lng'],
             'video_file': self.current_video_name,
             'category': category,
             'playback_mode': self.playback_mode,

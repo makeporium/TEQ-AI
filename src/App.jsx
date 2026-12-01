@@ -10,6 +10,7 @@ import IntersectionSimulation from './components/IntersectionSimulation';
 import YoloVideoInspector from './components/YoloVideoInspector';
 import IncidentAuditModal from './components/IncidentAuditModal';
 import CitizenSosModal from './components/CitizenSosModal';
+import NodeInspectorModal from './components/NodeInspectorModal';
 import { generateIncident, generateAmbulance } from './services/mockEngine';
 import { useWebSocket } from './hooks/useWebSocket';
 import { apiService } from './services/apiService';
@@ -22,6 +23,10 @@ function App() {
   const [events, setEvents] = useState([]);
   const [streamMetrics, setStreamMetrics] = useState(null);
   const [cctvAnalysis, setCctvAnalysis] = useState(null);
+  const [cameras, setCameras] = useState([]);
+  const [demoState, setDemoState] = useState(null);
+  const [latestPayloads, setLatestPayloads] = useState({});
+  const [inspectedNode, setInspectedNode] = useState(null);
   const [activeDiversion, setActiveDiversion] = useState(null);
   const [intersectionState, setIntersectionState] = useState(null);
   const [corridorDelays, setCorridorDelays] = useState([]);
@@ -87,6 +92,15 @@ function App() {
     }
     if (lastMessage.cctv_analysis) {
       setCctvAnalysis(lastMessage.cctv_analysis);
+    }
+    if (lastMessage.cameras) {
+      setCameras(lastMessage.cameras);
+    }
+    if (lastMessage.demo_state) {
+      setDemoState(lastMessage.demo_state);
+    }
+    if (lastMessage.latest_kafka_payloads) {
+      setLatestPayloads(lastMessage.latest_kafka_payloads);
     }
     if (lastMessage.active_diversion !== undefined) {
       setActiveDiversion(lastMessage.active_diversion);
@@ -189,6 +203,25 @@ function App() {
     showNotification(`HOSPITAL LINK: ${hospitalName || 'AIIMS Trauma Centre'} alerted.`);
   };
 
+  const handleDemoControl = async (action, extra = {}) => {
+    const res = await apiService.controlDemo({ action, ...extra });
+    if (res?.status === 'success') {
+      if (res.demo_state) setDemoState(res.demo_state);
+      if (res.intersection_state) setIntersectionState(res.intersection_state);
+      if (action === 'advance_time') {
+        showNotification(`TIME ADVANCED +${extra.minutes || 5}m -> Sim Clock ${res.demo_state?.sim_time}`);
+      } else if (action === 'trigger_crash') {
+        showNotification('CRASH CLIP TRIGGERED: YOLO + Kafka + Spark pipeline evaluating frame...');
+      } else if (action === 'toggle_auto_dispatch') {
+        showNotification(res.demo_state?.auto_dispatch_enabled ? 'AUTO-DISPATCH ENABLED' : 'OPERATOR APPROVAL MODE ACTIVE');
+      } else if (action === 'set_speed') {
+        showNotification(`DEMO LOOP SPEED SET TO ${res.demo_state?.demo_speed_multiplier}x`);
+      } else if (action === 'signal_override') {
+        showNotification(extra.axis ? `SIGNAL OVERRIDE: ${extra.axis} forced GREEN` : 'SIGNAL CONTROLLER RESUMED AUTO AI');
+      }
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#f0eee6] text-[#14171a] bg-blueprint-grid">
       <Header
@@ -200,6 +233,8 @@ function App() {
         incidents={incidents}
         events={events}
         streamMetrics={streamMetrics}
+        demoState={demoState}
+        onDemoControl={handleDemoControl}
       />
 
       {feedbackNotice && (
@@ -221,8 +256,10 @@ function App() {
                 <CityOperationsMap
                   ambulances={ambulances}
                   incidents={incidents}
+                  cameras={cameras}
                   selectedIncidentId={selectedIncident?.id}
                   onSelectIncident={setSelectedIncidentId}
+                  onInspectNode={setInspectedNode}
                   activeDiversion={activeDiversion}
                   corridorDelays={corridorDelays}
                   predictionCurve={predictionCurve}
@@ -234,6 +271,7 @@ function App() {
                   selectedIncident={selectedIncident}
                   incidents={incidents}
                   ambulances={ambulances}
+                  demoState={demoState}
                   onSelectIncident={setSelectedIncidentId}
                   onDispatch={handleDispatch}
                   onDivert={handleDivert}
@@ -243,6 +281,7 @@ function App() {
                     setIsAuditModalOpen(true);
                   }}
                   onOpenYoloInspector={() => setActiveTab('yolo')}
+                  onInspectIncident={(inc) => setInspectedNode({ type: 'incident', data: inc })}
                   cctvAnalysis={cctvAnalysis}
                 />
               </div>
@@ -253,6 +292,8 @@ function App() {
                 <CityPulseStreams
                   streamMetrics={streamMetrics}
                   intersectionState={intersectionState}
+                  cctvAnalysis={cctvAnalysis}
+                  latestPayloads={latestPayloads}
                 />
               </div>
               <div className="lg:col-span-5">
@@ -277,7 +318,10 @@ function App() {
 
         {activeTab === 'intersection' && (
           <div className="flex-1 flex flex-col">
-            <IntersectionSimulation intersectionState={intersectionState} />
+            <IntersectionSimulation
+              intersectionState={intersectionState}
+              onSignalOverride={(axis) => handleDemoControl('signal_override', { axis })}
+            />
           </div>
         )}
 
@@ -287,6 +331,16 @@ function App() {
           </div>
         )}
       </main>
+
+      <NodeInspectorModal
+        node={inspectedNode}
+        onClose={() => setInspectedNode(null)}
+        cctvAnalysis={cctvAnalysis}
+        latestPayloads={latestPayloads}
+        onDispatch={handleDispatch}
+        onDivert={handleDivert}
+        onOpenYoloTab={() => setActiveTab('yolo')}
+      />
 
       <IncidentAuditModal
         isOpen={isAuditModalOpen}

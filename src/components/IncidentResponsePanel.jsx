@@ -13,12 +13,14 @@ const IncidentResponsePanel = ({
   selectedIncident,
   incidents = [],
   ambulances = [],
+  demoState = null,
   onSelectIncident,
   onDispatch,
   onDivert,
   onNotifyHospitals,
   onOpenAudit,
   onOpenYoloInspector,
+  onInspectIncident,
   cctvAnalysis = null
 }) => {
   const [selectedAmbulanceId, setSelectedAmbulanceId] = useState('AMB-01');
@@ -153,19 +155,54 @@ const IncidentResponsePanel = ({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[#0284c7]">⚡</span>
-                  <span>RF: <strong>{currentIncident.ml_metadata?.rf_confidence ?? 0}%</strong> · Vehicles: <strong>{cctvAnalysis?.vehicles_detected ?? 0}</strong></span>
+                  <span>RF: <strong>{currentIncident.ml_metadata?.rf_confidence ?? 0}%</strong> · XGB: <strong>{currentIncident.ml_metadata?.xgb_severity || currentIncident.severity_label}</strong></span>
                 </div>
+                {currentIncident.ml_metadata?.recommended_unit && (
+                  <div className="text-[10px] font-mono text-[#15803d] font-bold">
+                    AI Best Unit: {currentIncident.ml_metadata.recommended_unit} ({currentIncident.ml_metadata.recommended_eta_min}m)
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              onClick={() => onInspectIncident && onInspectIncident(currentIncident)}
+              className="py-1 px-2 bg-[#14171a] hover:bg-[#333842] text-white text-[10px] font-mono font-bold rounded flex items-center justify-center gap-1 transition-all"
+            >
+              <span>GOD&apos;S EYE MATH ➔</span>
+            </button>
+            <button
+              onClick={() => onOpenYoloInspector && onOpenYoloInspector()}
+              className="py-1 px-2 bg-[#f0eee6] hover:bg-[#e5e2d6] border border-[#c8c5b8] text-[#14171a] text-[10px] font-mono font-bold rounded flex items-center justify-center gap-1 transition-all"
+            >
+              <RiVideoFill className="text-[#c92a2a]" size={12} />
+              <span>YOLO INSPECTOR</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Automation vs Operator Action Banner + One-Click Full Execution */}
+        <div className="p-2 rounded border border-[#bae6fd] bg-[#f0f9ff] space-y-1.5">
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="font-bold text-[#0369a1]">
+              {demoState?.auto_dispatch_enabled ? 'AUTONOMOUS DISPATCH: ON' : 'OPERATOR APPROVAL MODE'}
+            </span>
+            <span className="text-[9px] text-[#5c6370]">
+              {currentIncident.status || 'Needs Review'}
+            </span>
+          </div>
           <button
-            onClick={() => onOpenYoloInspector && onOpenYoloInspector()}
-            className="w-full py-1 px-2 bg-[#f0eee6] hover:bg-[#e5e2d6] border border-[#c8c5b8] text-[#14171a] text-[10px] font-mono font-bold rounded flex items-center justify-center gap-1.5 transition-all"
+            onClick={() => {
+              const bestUnit = currentIncident.ml_metadata?.recommended_unit || selectedAmbulanceId;
+              if (onDispatch) onDispatch(bestUnit, currentIncident);
+              if (onDivert) onDivert(currentIncident.id);
+              handleHospitalClick();
+            }}
+            className="w-full py-1.5 px-2 rounded bg-[#15803d] hover:bg-[#166534] text-white font-bold text-[10px] tracking-wide transition-all"
           >
-            <RiVideoFill className="text-[#c92a2a]" size={13} />
-            <span>OPEN FULL YOLO VIDEO & IoU MATH INSPECTOR</span>
-            <span>➔</span>
+            AUTO-EXECUTE RESPONSE ({currentIncident.ml_metadata?.recommended_unit || selectedAmbulanceId} + DIVERT + HOSPITAL)
           </button>
         </div>
 

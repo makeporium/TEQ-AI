@@ -66,17 +66,36 @@ const buildSvgPath = (points, key) => {
     .join(' ');
 };
 
+const createCameraIcon = (cam) => {
+  const bg = cam.collision_flag ? '#c92a2a' : (cam.active ? '#7c3aed' : '#334155');
+  return new L.DivIcon({
+    className: 'custom-cam-pin',
+    html: `
+      <div style="display:flex; align-items:center; gap:3px; background:${bg}; color:#ffffff; padding:2px 6px; border-radius:3px; border:1px solid #ffffff; box-shadow:0 1px 4px rgba(0,0,0,0.35); font-family:'JetBrains Mono',monospace; font-size:9px; font-weight:bold; white-space:nowrap;">
+        <span>📹</span>
+        <span>${cam.camera_id?.replace('CAM-DEL-', 'CAM-') || 'CAM'}</span>
+        ${cam.active ? `<span style="background:rgba(255,255,255,0.22); padding:0 3px; border-radius:2px;">LIVE ${cam.vehicles_detected ?? 0}v</span>` : ''}
+      </div>
+    `,
+    iconSize: [78, 20],
+    iconAnchor: [39, 10]
+  });
+};
+
 const CityOperationsMap = ({
   ambulances = [],
   incidents = [],
+  cameras = [],
   selectedIncidentId = null,
   onSelectIncident = null,
+  onInspectNode = null,
   activeDiversion = null,
   corridorDelays = [],
   predictionCurve = []
 }) => {
   const [layers, setLayers] = useState({
     incidents: true,
+    cameras: true,
     fleet: true,
     traffic: true,
     diversion: true
@@ -118,10 +137,11 @@ const CityOperationsMap = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[10px] font-mono">
+        <div className="flex items-center gap-1.5 text-[10px] font-mono flex-wrap">
           {[
-            { key: 'incidents', label: 'LIVE INCIDENTS' },
-            { key: 'fleet', label: 'AMBULANCE FLEET' },
+            { key: 'incidents', label: 'INCIDENTS' },
+            { key: 'cameras', label: 'CCTV NODES' },
+            { key: 'fleet', label: 'AMBULANCES' },
             { key: 'traffic', label: 'CORRIDOR HEAT' },
             { key: 'diversion', label: 'OSM DIVERSION' }
           ].map(item => (
@@ -193,7 +213,7 @@ const CityOperationsMap = ({
             maxZoom={16}
           />
 
-          {/* Corridor Speed & LSTM Congestion Overlay */}
+          {/* Corridor Speed & LSTM Congestion Overlay (Click for God's Eye LSTM Breakdown) */}
           {layers.traffic && corridorDelays.map((c) => (
             <CircleMarker
               key={`corr-${c.corridor}`}
@@ -203,7 +223,10 @@ const CityOperationsMap = ({
                 color: c.severity === 'high' ? '#ef4444' : '#f59e0b',
                 fillColor: c.severity === 'high' ? '#ef4444' : '#f59e0b',
                 fillOpacity: c.severity === 'high' ? 0.25 : 0.16,
-                weight: 0
+                weight: 1
+              }}
+              eventHandlers={{
+                click: () => onInspectNode && onInspectNode({ type: 'corridor', data: c })
               }}
             >
               <Popup>
@@ -212,9 +235,41 @@ const CityOperationsMap = ({
                   Current: {c.current_kmh} km/h<br />
                   LSTM 15m Forecast: {c.lstm_15m_kmh} km/h<br />
                   Est. Delay: +{c.delay_minutes} min
+                  <button
+                    onClick={() => onInspectNode && onInspectNode({ type: 'corridor', data: c })}
+                    className="mt-1.5 w-full py-1 bg-[#14171a] text-white text-[10px] font-bold rounded"
+                  >
+                    OPEN GOD&apos;S EYE LSTM MATH ➔
+                  </button>
                 </div>
               </Popup>
             </CircleMarker>
+          ))}
+
+          {/* Multi-Camera Central Delhi CCTV Network */}
+          {layers.cameras && cameras.map((cam) => (
+            <Marker
+              key={cam.camera_id}
+              position={[cam.lat, cam.lng]}
+              icon={createCameraIcon(cam)}
+              eventHandlers={{
+                click: () => onInspectNode && onInspectNode({ type: 'camera', data: cam })
+              }}
+            >
+              <Popup>
+                <div className="font-mono text-xs">
+                  <strong className="text-[#7c3aed]">{cam.camera_id}</strong> ({cam.road})<br />
+                  Clip: {cam.video_file}<br />
+                  Vehicles: <strong>{cam.vehicles_detected}</strong> · Anomaly: <strong>{cam.anomaly_score}</strong>
+                  <button
+                    onClick={() => onInspectNode && onInspectNode({ type: 'camera', data: cam })}
+                    className="mt-1.5 w-full py-1 bg-[#7c3aed] text-white text-[10px] font-bold rounded"
+                  >
+                    OPEN GOD&apos;S EYE CAMERA VIEW ➔
+                  </button>
+                </div>
+              </Popup>
+            </Marker>
           ))}
 
           {/* Hospitals */}
@@ -257,6 +312,12 @@ const CityOperationsMap = ({
                       >
                         {isSelected ? '✓ SELECTED FOR DISPATCH' : 'SELECT FOR DISPATCH'}
                       </button>
+                      <button
+                        onClick={() => onInspectNode && onInspectNode({ type: 'incident', data: inc })}
+                        className="mt-1 w-full py-1 text-[10px] font-bold rounded bg-[#c92a2a] hover:bg-[#b02525] text-white"
+                      >
+                        GOD&apos;S EYE CALCULATION VIEW ➔
+                      </button>
                     </div>
                   </Popup>
                 </Marker>
@@ -277,12 +338,21 @@ const CityOperationsMap = ({
               key={amb.id}
               position={[amb.lat, amb.lng]}
               icon={createAmbulanceIcon(amb.id, amb.eta, amb.status === 'Dispatched')}
+              eventHandlers={{
+                click: () => onInspectNode && onInspectNode({ type: 'ambulance', data: amb })
+              }}
             >
               <Popup>
                 <div className="font-mono text-xs">
                   <strong className="text-[#0284c7]">{amb.id}</strong> ({amb.status})<br />
                   Road: {amb.currentRoad || 'En Route'}<br />
                   ETA: <strong>{amb.eta}</strong>
+                  <button
+                    onClick={() => onInspectNode && onInspectNode({ type: 'ambulance', data: amb })}
+                    className="mt-1.5 w-full py-1 bg-[#0284c7] text-white text-[10px] font-bold rounded"
+                  >
+                    OPEN GOD&apos;S EYE DIJKSTRA MATH ➔
+                  </button>
                 </div>
               </Popup>
             </Marker>

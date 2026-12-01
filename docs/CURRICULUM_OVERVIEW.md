@@ -43,12 +43,12 @@ In simple words: data arrives, Kafka keeps it organised, Spark combines it, mode
 | Recorded CCTV + YOLO | Working in a limited way | YOLO finds vehicles in saved videos and writes an annotated image. It does not prove a crash. |
 | Live weather | Working when internet is available | Open-Meteo supplies Delhi weather. |
 | Saved ML files | Working | The backend loads and calls four saved model files. Their datasets and limits must be stated honestly. |
-| Delhi road graph + Dijkstra | Working in a limited way | A cached map graph is used to calculate a route. Fleet selection and traffic forecasting are incomplete. |
-| Kafka | Planned/starter code | A Docker file and producer exist, but the running backend does not consume Kafka messages yet. |
-| Spark | Planned/starter code | A Spark job exists, but it is not part of the running dashboard pipeline. |
-| Audio and road sensors | Simulated | No real audio classifier or live traffic-sensor feed is connected. |
+| Delhi road graph + Dijkstra | Working locally | Cached Central Delhi OSMnx graph (`6,792` nodes, `16,650` edges) computes ETA-based dispatch and `35×` bypass diversions using LSTM speeds. |
+| Kafka | Working natively (`:9092`) | Native Apache Kafka `4.1.2` KRaft broker (`kafka/run_local_kafka.py`) produces and consumes all 6 topics with partition/offset metadata. |
+| Spark | Working natively (`4.3.0`) | PySpark joins 4 topics via `citypulse-winfs.jar` on JDK 24 and emits 8-feature vectors onto `fused-events` every 3 seconds. |
+| Audio and road sensors | Simulated | Synchronized simulator telemetry streams feed Kafka/Spark alongside real weather and recorded CCTV. |
 
-Read [IMPLEMENTATION_AUDIT_2026-11-16.md](../IMPLEMENTATION_AUDIT_2026-11-16.md) for exact evidence and bugs found during the audit.
+Read [CURRENT_BUILD_STATUS.md](CURRENT_BUILD_STATUS.md) and [GENUINE_PIPELINE_SETUP.md](GENUINE_PIPELINE_SETUP.md) for verified commands and evidence.
 
 ## 4. How to use this folder
 
@@ -65,7 +65,7 @@ Read the files in numerical order. Every file answers four beginner questions:
 | `01` and `02` | architecture and safe handling of the datasets |
 | `03` and `04` | what YOLO can do and how to test an accident rule honestly |
 | `05` | backend API and live browser updates |
-| `06` | Kafka and Docker from zero |
+| `06` | Native Apache Kafka 4.1.2 KRaft & streaming topics |
 | `07` | severity prediction with table data |
 | `08` | road graphs and Dijkstra routing |
 | `09` | traffic forecasting and why synthetic data is limited |
@@ -96,8 +96,8 @@ If the frontend connects, its header should show a connected backend state. If i
 ## 6. Honest demo rules
 
 - Say **recorded-video replay** for CCTV, not live city cameras.
-- Say **simulated ambulance GPS** until real GPS data exists.
-- Say **starter Kafka/Spark code** until broker messages reach the dashboard.
+- Say **simulated ambulance GPS, loop speeds, and acoustic dB telemetry** until real hardware feeds exist.
+- Show **live Kafka KRaft + PySpark `fused-events` offsets** cleanly via `/api/health` and Tab 02.
 - Say **heuristic possible collision** for overlapping YOLO vehicle boxes.
 - Say **synthetic traffic-speed training data** for the current LSTM.
 - Never quote a metric unless a script and result file can reproduce it.

@@ -10,9 +10,9 @@ YOLO does not automatically know that a crash happened. Two boxes can overlap be
 
 ## What exists now
 
-`cctv/yolo_accident_analyzer.py` opens recorded MP4 files, runs YOLOv8 Nano, counts vehicle boxes, applies a box-overlap heuristic, and saves an annotated frame at `public/cctv_live_frame.jpg`.
+`cctv/yolo_accident_analyzer.py` opens recorded MP4 files across 27 cataloged clips (`RoadAccidents` and `Normal Road`), runs YOLOv8 Nano with class-agnostic NMS (`agnostic_nms=True`, `iou=0.55`), evaluates pairwise vehicle box IoU overlap, streams raw/annotated frames over `/api/cctv/frame`, and exposes frame stepping and threshold tuning in Tab `04 VIDEO AI & YOLO INSPECTOR`.
 
-The backend uses the frame for the CCTV preview. It does not yet use the frame result to create incidents.
+When overlap exceeds `iou_threshold`, the telemetry flows into Kafka `cctv-events`, joins in PySpark onto `fused-events`, and creates review-required `Candidate` incidents in FastAPI.
 
 ## Important words
 

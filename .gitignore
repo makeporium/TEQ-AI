@@ -42,6 +42,7 @@ __pycache__/
 data/*.db
 data/*.jsonl
 data/kafka-kraft-logs/
+data/kafka-logs/
 data/spark_checkpoints/
 data/ivy_cache/
 tools/downloads/

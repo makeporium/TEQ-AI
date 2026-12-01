@@ -11,10 +11,10 @@ Say only what you can show. A file, screenshot, or UI label is not proof by itse
 | Is the frontend live? | Yes. It builds and receives FastAPI WebSocket snapshots. |
 | Is weather live? | Yes, when Open-Meteo is reachable. |
 | Are CCTV videos live city cameras? | No. They are recorded-video replay. |
-| Is Kafka driving the dashboard? | No. Kafka starter code exists but is not integrated. |
-| Is Spark running? | No. A starter join script exists. |
-| Are GPS, traffic sensors, and audio live? | No. They are simulated or absent. |
-| Is routing real? | A real graph shortest-path calculation is used, but fleet optimisation/forecasted weights are incomplete. |
+| Is Kafka driving the dashboard? | Yes. Native Kafka `4.1.2` KRaft (`:9092`) carries all 6 topics with live partitions and offsets. |
+| Is Spark running? | Yes. PySpark `4.3.0` runs the 4-stream join and emits `fused-events` every 3 seconds. |
+| Are GPS, traffic sensors, and audio live? | No. GPS fleet, corridor speeds, and acoustic dB telemetry are synchronized simulators. |
+| Is routing real? | Yes. Dijkstra runs over `6,792` Central Delhi OSM nodes using LSTM forecast speeds, `550 m` incident penalties, and `35×` computed bypass diversions. |
 
 ## Measurements to collect before final submission
 

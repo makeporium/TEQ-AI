@@ -16,11 +16,11 @@ For this project, Spark should combine nearby camera, weather, and audio events 
 
 ## What exists now
 
-`spark/streaming_feature_join.py` contains a starter Spark job that reads three Kafka topics and joins them by time/location.
+`spark/streaming_feature_join.py` runs natively on PySpark `4.3.0` + Java `24` (using `tools/hadoop-win/citypulse-winfs.jar` pure-JVM `WinLocalFileSystem` so checkpoints succeed without `winutils.exe`). It subscribes to `cctv-events`, `weather-events`, `sensor-events`, and `audio-events`, aligns them using a 2-second epoch bucket, `±30 s` time window, `2 min` watermark, and `±0.02°` spatial bounds, assembles 8-feature vectors via MLlib `VectorAssembler`, and writes every 3 seconds to Kafka `fused-events`, which FastAPI consumes cleanly.
 
 ## Current limitation
 
-It is not installed/running here. It expects fields that do not exactly match the Kafka producer. It prints output to the console and does not send anything to FastAPI or the dashboard.
+Audio and road-sensor inputs joined by Spark remain synchronized simulator feeds alongside recorded CCTV replay and live Open-Meteo weather.
 
 ## Do next
 

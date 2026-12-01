@@ -1,6 +1,6 @@
 # CityPulse Orientation and Simple Study Plan
 
-Start with [README.md](README.md). It explains the project, the BDA requirement, and what is real versus simulated.
+Start with [CURRICULUM_OVERVIEW.md](CURRICULUM_OVERVIEW.md). It explains the project, the BDA requirement, and what is real versus simulated.
 
 ## The project in one minute
 
@@ -47,11 +47,12 @@ camera / GPS / weather / traffic / audio / reports
 
 ## What you can run now
 
-1. The backend loads saved model files, a road graph, the database, recorded CCTV processing, and live weather.
-2. The browser connects to the backend by WebSocket and displays its current incidents and ambulances.
-3. A citizen SOS form can send typed text to the backend, save an incident, and request a route.
+1. Run `START_SYSTEM.bat` to boot native Apache Kafka 4.1.2 KRaft, PySpark 4.3.0 Structured Streaming, FastAPI (:8000), and the React dashboard (:5173).
+2. The backend loads 4 saved ML/DL models, the Central Delhi OSM road graph, SQLite history, YOLOv8n CCTV analysis, and live Open-Meteo weather.
+3. The browser connects via WebSocket (`/ws/telemetry`) to show incidents, ambulance dispatch routes, bypass diversions, green-wave intersection signals, Kafka/Spark offsets, and the Tab 04 Video AI & YOLO Inspector.
+4. A citizen SOS form submits typed text to the OOV-guarded NLP classifier, saves an incident, and computes a dynamic Dijkstra route.
 
-Read the audit before making stronger claims: [IMPLEMENTATION_AUDIT_2026-11-16.md](../IMPLEMENTATION_AUDIT_2026-11-16.md).
+Read the current verified build notes before making claims: [CURRENT_BUILD_STATUS.md](CURRENT_BUILD_STATUS.md).
 
 ## Learn and build in this order
 
@@ -84,8 +85,9 @@ Do not call a feature complete just because a file exists. It is complete when y
 | `cctv/` | recorded-video and YOLO code |
 | `data/` | processed samples, graph, and data-preparation scripts |
 | `ml/` | model-training scripts and saved models |
-| `kafka/` | Kafka Docker configuration and producer starter |
-| `spark/` | Spark stream-join starter |
+| `kafka/` | Native Windows KRaft config & launcher (`run_local_kafka.py`), Docker Compose |
+| `spark/` | PySpark 4.3.0 Structured Streaming 4-stream join & `VectorAssembler` job |
+| `docs/` | Consolidated build status, pipeline setup, and Phase 0–14 curriculum |
 | `All datasets/` | original datasets; do not edit raw copies |
 
 Next: read `01_PHASE_0_FOUNDATIONS_AND_ARCHITECTURE.md`.

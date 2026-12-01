@@ -18,7 +18,7 @@ camera possible collision + speed drop within 5 minutes and 500 m -> review/inci
 
 ## Current status
 
-The system displays multiple kinds of information, but it does not yet fuse real camera, audio, sensor, and Kafka messages. The audio and road-sensor values are simulated.
+Apache Kafka `4.1.2` and PySpark `4.3.0` now fuse `cctv-events`, `weather-events`, `sensor-events`, and `audio-events` via a 2-second epoch bucket and `±30 s` window onto `fused-events`. Audio and road-sensor payloads remain synchronized simulator feeds alongside recorded CCTV replay and live Open-Meteo weather.
 
 ## Do next
 

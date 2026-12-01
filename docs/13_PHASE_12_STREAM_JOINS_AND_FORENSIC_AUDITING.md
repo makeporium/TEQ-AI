@@ -18,7 +18,7 @@ An audit trail records what happened and why. For each decision, save source eve
 
 ## What exists now
 
-SQLite saves incidents and dispatches. `IncidentAuditModal` displays a dossier-style view. This is useful, but it does not yet store a complete source-to-decision chain from Kafka/Spark.
+SQLite (`data/citypulse.db`) saves incidents and dispatches. `fused-events` from Spark flows into FastAPI and populates `ml_metadata` (RF confidence, XGBoost severity, LSTM forecast, NLP reason, and source labels such as `apache_spark_fused_event` or `citizen_sos_nlp`), rendered dynamically inside `IncidentAuditModal`.
 
 ## Do next
 

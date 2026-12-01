@@ -82,9 +82,54 @@ def _resolve_kafka_classpath(ivy_dir: str) -> list[str]:
     return jars
 
 
+def _ensure_kafka_topics_ready(bootstrap_servers: str, timeout_sec: float = 45.0) -> None:
+    """Wait for Kafka broker readiness and create required input/output topics before Spark subscribes."""
+    import time
+    from kafka.admin import KafkaAdminClient, NewTopic
+    from kafka.errors import TopicAlreadyExistsError
+
+    required_topics = [
+        "cctv-events",
+        "weather-events",
+        "sensor-events",
+        "audio-events",
+        "fused-events",
+    ]
+    deadline = time.time() + timeout_sec
+    last_err = None
+    while time.time() < deadline:
+        admin = None
+        try:
+            admin = KafkaAdminClient(bootstrap_servers=bootstrap_servers, request_timeout_ms=5000)
+            existing = set(admin.list_topics())
+            missing = [
+                NewTopic(name=t, num_partitions=1, replication_factor=1)
+                for t in required_topics
+                if t not in existing
+            ]
+            if missing:
+                try:
+                    admin.create_topics(new_topics=missing, validate_only=False)
+                    print(f"[*] Created missing Kafka topics for Spark: {[t.name for t in missing]}")
+                except TopicAlreadyExistsError:
+                    pass
+            return
+        except Exception as exc:
+            last_err = exc
+            time.sleep(2.0)
+        finally:
+            if admin is not None:
+                try:
+                    admin.close()
+                except Exception:
+                    pass
+    print(f"[WARN] Kafka topics pre-flight timed out ({last_err}); continuing to Spark session.")
+
+
 def create_spark_streaming_pipeline():
     _configure_windows_env()
     KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+    _ensure_kafka_topics_ready(KAFKA_BOOTSTRAP)
     ivy_dir = os.path.abspath("data/ivy_cache")
     os.makedirs(ivy_dir, exist_ok=True)
     winfs_jar = os.path.abspath("tools/hadoop-win/citypulse-winfs.jar")

@@ -7,6 +7,7 @@ Instead, invokes java.exe directly with JVM wildcard classpath expansion (-cp li
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ KAFKA_LIBS = KAFKA_HOME / "libs"
 PROPS_PATH = BASE_DIR / "kafka" / "kraft-local.properties"
 KRAFT_LOG_DIR = BASE_DIR / "data" / "kafka-kraft-logs"
 KAFKA_SYS_LOGS = BASE_DIR / "data" / "kafka-logs"
+SPARK_CHECKPOINT_DIR = BASE_DIR / "data" / "spark_checkpoints" / "fused_events_v2"
 
 
 def find_java_exe() -> str:
@@ -85,12 +87,64 @@ def ensure_kraft_formatted(java_exe: str) -> None:
     subprocess.run(fmt_cmd, check=True)
 
 
+def _handle_remove_readonly(func, path, _exc_info) -> None:
+    """Clear Windows read-only bits before retrying rmtree removal."""
+    try:
+        os.chmod(path, 0o700)
+        func(path)
+    except OSError:
+        pass
+
+
+def reset_kraft_and_spark_state() -> None:
+    """Clear KRaft metadata logs and dependent Spark offsets before reformatting."""
+    for target in (KRAFT_LOG_DIR, SPARK_CHECKPOINT_DIR):
+        if target.exists():
+            print(f"[Kafka] Clearing stale directory: {target}", flush=True)
+            shutil.rmtree(target, onerror=_handle_remove_readonly)
+
+
+def run_broker_once(server_cmd: list[str]) -> tuple[int, bool]:
+    """Start Kafka once and return (exit_code, saw_corrupt_record)."""
+    saw_corrupt_record = False
+    proc = subprocess.Popen(
+        server_cmd,
+        cwd=str(BASE_DIR),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            if "CorruptRecordException" in line or "InvalidRecordException" in line:
+                saw_corrupt_record = True
+        return proc.wait(), saw_corrupt_record
+    except KeyboardInterrupt:
+        print("\n[Kafka] Shutting down broker...", flush=True)
+        proc.terminate()
+        try:
+            return proc.wait(timeout=10), saw_corrupt_record
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            return 1, saw_corrupt_record
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start local Apache Kafka 4.1.2 KRaft broker.")
     parser.add_argument(
         "--format-only",
         action="store_true",
         help="Format KRaft log directory if needed and exit without starting the broker.",
+    )
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Wipe existing KRaft logs and Spark checkpoints, then reformat cleanly.",
     )
     args = parser.parse_args()
 
@@ -102,27 +156,30 @@ def main() -> int:
         return 1
 
     java_exe = find_java_exe()
+    if args.reset:
+        reset_kraft_and_spark_state()
     ensure_kraft_formatted(java_exe)
     if args.format_only:
         print("[Kafka] KRaft storage format verified.", flush=True)
         return 0
 
-    print(f"[Kafka] Starting Apache Kafka 4.1.2 KRaft broker using {java_exe}...", flush=True)
     server_cmd = build_base_jvm_cmd(
         java_exe, "log4j2.yaml", ["-Xmx512M", "-Xms512M"]
     ) + ["kafka.Kafka", str(PROPS_PATH)]
 
-    proc = subprocess.Popen(server_cmd, cwd=str(BASE_DIR))
-    try:
-        return proc.wait()
-    except KeyboardInterrupt:
-        print("\n[Kafka] Shutting down broker...", flush=True)
-        proc.terminate()
-        try:
-            return proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            return 1
+    for attempt in range(2):
+        print(f"[Kafka] Starting Apache Kafka 4.1.2 KRaft broker using {java_exe}...", flush=True)
+        exit_code, saw_corrupt_record = run_broker_once(server_cmd)
+        if exit_code == 0 or not saw_corrupt_record or attempt == 1:
+            return exit_code
+        print(
+            "[Kafka] Detected CorruptRecordException in KRaft log; resetting storage and restarting once...",
+            flush=True,
+        )
+        reset_kraft_and_spark_state()
+        ensure_kraft_formatted(java_exe)
+
+    return 1
 
 
 if __name__ == "__main__":

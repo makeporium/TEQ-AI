@@ -368,6 +368,34 @@ class DelhiGraphRouter:
                 'base_speed_kmh': 47.0,
                 'waypoints': [(28.6129, 77.2295), (28.5890, 77.2210), (28.5685, 77.2090)],
             },
+            {
+                'id': 'COR-PUSA-CP-MH',
+                'name': 'Pusa Rd / Karol Bagh -> RML -> CP -> Mandi House',
+                'axis': 'EW',
+                'base_speed_kmh': 43.0,
+                'waypoints': [(28.6380, 77.1910), (28.6258, 77.2020), (28.6315, 77.2167), (28.6258, 77.2345)],
+            },
+            {
+                'id': 'COR-PRAGATI-IG-KHAN',
+                'name': 'ITO -> Pragati Maidan -> India Gate -> Khan Market',
+                'axis': 'NS',
+                'base_speed_kmh': 45.0,
+                'waypoints': [(28.6289, 77.2400), (28.6140, 77.2460), (28.6129, 77.2295), (28.6001, 77.2270)],
+            },
+            {
+                'id': 'COR-MOTI-CK-RML',
+                'name': 'Moti Bagh -> Chanakyapuri -> Patel Chowk',
+                'axis': 'NS',
+                'base_speed_kmh': 49.0,
+                'waypoints': [(28.5890, 77.1820), (28.5990, 77.1950), (28.6225, 77.2120)],
+            },
+            {
+                'id': 'COR-AIIMS-SE-LD',
+                'name': 'AIIMS -> South Extension -> Lodhi Rd -> Khan Market',
+                'axis': 'EW',
+                'base_speed_kmh': 44.0,
+                'waypoints': [(28.5740, 77.2090), (28.5790, 77.2240), (28.5890, 77.2210), (28.6001, 77.2270)],
+            },
         ]
 
         # Ensure base weights exist once before computing corridor polylines

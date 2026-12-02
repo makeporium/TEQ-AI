@@ -74,6 +74,53 @@ export const FALLBACK_CORRIDOR_PATHS = [
       [28.5780, 77.2150],
       [28.5685, 77.2090]
     ]
+  },
+  {
+    id: 'COR-PUSA-CP-MH',
+    name: 'Pusa Rd / Karol Bagh -> RML -> CP -> Mandi House',
+    axis: 'EW',
+    base_speed_kmh: 43,
+    polyline: [
+      [28.6380, 77.1910],
+      [28.6258, 77.2020],
+      [28.6315, 77.2167],
+      [28.6258, 77.2345]
+    ]
+  },
+  {
+    id: 'COR-PRAGATI-IG-KHAN',
+    name: 'ITO -> Pragati Maidan -> India Gate -> Khan Market',
+    axis: 'NS',
+    base_speed_kmh: 45,
+    polyline: [
+      [28.6289, 77.2400],
+      [28.6140, 77.2460],
+      [28.6129, 77.2295],
+      [28.6001, 77.2270]
+    ]
+  },
+  {
+    id: 'COR-MOTI-CK-RML',
+    name: 'Moti Bagh -> Chanakyapuri -> Patel Chowk',
+    axis: 'NS',
+    base_speed_kmh: 49,
+    polyline: [
+      [28.5890, 77.1820],
+      [28.5990, 77.1950],
+      [28.6225, 77.2120]
+    ]
+  },
+  {
+    id: 'COR-AIIMS-SE-LD',
+    name: 'AIIMS -> South Extension -> Lodhi Rd -> Khan Market',
+    axis: 'EW',
+    base_speed_kmh: 44,
+    polyline: [
+      [28.5740, 77.2090],
+      [28.5790, 77.2240],
+      [28.5890, 77.2210],
+      [28.6001, 77.2270]
+    ]
   }
 ];
 
@@ -86,7 +133,7 @@ export const FALLBACK_SIGNALS = [
   { id: 'SIG-DEL-CK-06', name: 'Chanakyapuri Corridor', lat: 28.5990, lng: 77.1950, primary_axis: 'NS', ns_light: 'RED', ew_light: 'GREEN', mode_label: 'ADAPTIVE QUEUE BALANCING', ns_queue: 2, ew_queue: 3, lstm_speed_kmh: 46, reason: 'Adaptive Priority -> E/W' }
 ];
 
-const CARS_PER_CORRIDOR = 16; // 16 x 6 OSM corridors = 96 continuous vehicles across Central Delhi
+const CARS_PER_CORRIDOR = 12; // 12 x 10 citywide OSM corridors = 120 continuous vehicles across Central/South Delhi
 
 const approxDistKm = (lat1, lng1, lat2, lng2) =>
   Math.hypot((lat1 - lat2) * 111.0, (lng1 - lng2) * 97.0);

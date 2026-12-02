@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, CircleMarker, Polyline } from '
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import {
+  MapDirectionCompass,
   TrafficVehiclesLayer,
   TrafficSignalsLayer
 } from './TrafficMapLayers';
@@ -198,19 +199,16 @@ const CityOperationsMap = ({
           </div>
         )}
 
-        {/* Scale & Compass HUD (bottom-right, clear of top-left HUD & AMB-05) */}
-        <div className="absolute bottom-2.5 right-2.5 z-[1000] pointer-events-none bg-[#ffffff]/90 border border-[#d2cfc3] px-2 py-1 rounded shadow-sm flex items-center gap-3 font-mono text-[9.5px] text-[#14171a]">
-          <div className="flex items-center gap-1">
-            <span className="font-bold">N</span>
-            <span className="text-xs">↑</span>
-          </div>
-          <div className="border-l border-[#d2cfc3] pl-2 flex items-center gap-1.5">
-            <span>0</span>
-            <div className="w-8 h-1 bg-[#14171a]" />
-            <span>2.5</span>
-            <div className="w-8 h-1 bg-[#5c6370]" />
-            <span>5 km</span>
-          </div>
+        {/* 4-Way Direction Compass + Signal Arms Key (bottom-left) */}
+        <MapDirectionCompass />
+
+        {/* Scale HUD (bottom-right, clear of top-left HUD & bottom-left compass) */}
+        <div className="absolute bottom-2.5 right-2.5 z-[1000] pointer-events-none bg-[#ffffff]/90 border border-[#d2cfc3] px-2 py-1 rounded shadow-sm flex items-center gap-1.5 font-mono text-[9.5px] text-[#14171a]">
+          <span>0</span>
+          <div className="w-8 h-1 bg-[#14171a]" />
+          <span>2.5</span>
+          <div className="w-8 h-1 bg-[#5c6370]" />
+          <span>5 km</span>
         </div>
 
         {/* Complete Dot Color & Symbol Legend */}
@@ -249,10 +247,10 @@ const CityOperationsMap = ({
               <div className="grid grid-cols-1 gap-1">
                 <div className="flex items-center gap-1.5">
                   <span className="px-1 py-0.2 bg-[#14171a] text-white rounded text-[7px] font-bold inline-flex items-center gap-0.5 shrink-0 border border-[#334155]">
-                    <span>NS</span><span className="w-1.5 h-1.5 rounded-full bg-[#22c55e] inline-block" />
-                    <span>EW</span><span className="w-1.5 h-1.5 rounded-full bg-[#ef4444] inline-block" />
+                    <span>↕NS</span><span className="w-1.5 h-1.5 rounded-full bg-[#22c55e] inline-block" />
+                    <span>↔EW</span><span className="w-1.5 h-1.5 rounded-full bg-[#ef4444] inline-block" />
                   </span>
-                  <span>Signal Pill (Green=Preempt, Amber=Hold)</span>
+                  <span>Signal + Cross Arms (Green=Go, Red=Stop)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="inline-flex items-center gap-0.5 shrink-0">

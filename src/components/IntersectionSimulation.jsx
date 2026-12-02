@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { RiRadarLine, RiRouteFill, RiTrafficLightFill } from 'react-icons/ri';
 import {
+  MapDirectionCompass,
   TrafficVehiclesLayer,
   TrafficSignalsLayer
 } from './TrafficMapLayers';
@@ -222,6 +223,9 @@ const IntersectionSimulation = ({
               onInspectSignal={(sig) => setSelectedSignalId(sig.id)}
             />
           </MapContainer>
+
+          {/* 4-Way Direction Compass + Signal Arms Key (bottom-left) */}
+          <MapDirectionCompass />
         </div>
 
         {/* Bottom Explainer Bar: How Algorithms & Signals Work Together */}

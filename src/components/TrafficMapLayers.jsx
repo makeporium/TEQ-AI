@@ -20,22 +20,57 @@ const createSignalIcon = (sig) => {
     html: `
       <div style="display:flex; align-items:center; gap:4px; background:#14171a; color:#ffffff; padding:2px 6px; border-radius:4px; border:2px solid ${borderColor}; box-shadow:${ringShadow}; font-family:'JetBrains Mono',monospace; font-size:9px; font-weight:bold; white-space:nowrap;">
         <span style="color:#94a3b8; font-size:8px;">${shortId}</span>
-        <span style="display:inline-flex; align-items:center; gap:2px;" title="N/S Light">
-          <span style="font-size:7px; color:#cbd5e1;">NS</span>
+        <span style="display:inline-flex; align-items:center; gap:2px;" title="North-South (Vertical) Road Signal">
+          <span style="font-size:7px; color:#cbd5e1;">↕NS</span>
           <span style="width:7px; height:7px; border-radius:50%; background:${nsColor}; display:inline-block;"></span>
         </span>
-        <span style="display:inline-flex; align-items:center; gap:2px;" title="E/W Light">
-          <span style="font-size:7px; color:#cbd5e1;">EW</span>
+        <span style="display:inline-flex; align-items:center; gap:2px;" title="East-West (Horizontal) Road Signal">
+          <span style="font-size:7px; color:#cbd5e1;">↔EW</span>
           <span style="width:7px; height:7px; border-radius:50%; background:${ewColor}; display:inline-block;"></span>
         </span>
         ${sig.preemption_active ? `<span style="background:#15803d; color:#fff; padding:0 3px; border-radius:2px; font-size:8px;">⚡${sig.preemption_unit || 'PREEMPT'}</span>` : ''}
         ${!sig.preemption_active && sig.diversion_hold ? `<span style="background:#d97706; color:#fff; padding:0 3px; border-radius:2px; font-size:8px;">DIVERT</span>` : ''}
       </div>
     `,
-    iconSize: [sig.preemption_active ? 118 : 88, 22],
-    iconAnchor: [sig.preemption_active ? 59 : 44, 11]
+    iconSize: [sig.preemption_active ? 132 : 100, 22],
+    iconAnchor: [sig.preemption_active ? 66 : 50, 11]
   });
 };
+
+/**
+ * Compact 4-way compass HUD explaining how NS (vertical) and EW (horizontal)
+ * traffic signal bars map onto the map's actual road directions.
+ */
+export const MapDirectionCompass = ({ className = 'bottom-2.5 left-2.5' }) => (
+  <div
+    className={`absolute ${className} z-[1000] pointer-events-none bg-[#14171a]/92 text-white border border-[#333842] px-2.5 py-1.5 rounded shadow-md font-mono text-[8.5px] flex items-center gap-2.5`}
+  >
+    <div className="grid grid-cols-3 grid-rows-3 place-items-center w-11 h-11 leading-none bg-[#0b0d0f] border border-[#2d333d] rounded p-0.5 shrink-0">
+      <span />
+      <span className="text-[8.5px] font-bold text-cyan-300">N↑</span>
+      <span />
+      <span className="text-[8px] font-bold text-[#cbd5e1]">←W</span>
+      <span className="text-[9px] text-[#64748b]">+</span>
+      <span className="text-[8px] font-bold text-[#cbd5e1]">E→</span>
+      <span />
+      <span className="text-[8.5px] font-bold text-[#cbd5e1]">S↓</span>
+      <span />
+    </div>
+    <div className="space-y-0.5 leading-tight">
+      <div className="text-[8px] font-bold uppercase tracking-wider text-cyan-300">
+        Signal Arms Key
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="inline-block w-1 h-2.5 bg-[#22c55e] rounded-sm" />
+        <span><strong>↕NS</strong>: North–South road</span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="inline-block w-2.5 h-1 bg-[#ef4444] rounded-sm" />
+        <span><strong>↔EW</strong>: East–West road</span>
+      </div>
+    </div>
+  </div>
+);
 
 export const TrafficVehiclesLayer = ({ vehicles = [], showRoadSpines = false, corridorRoadPaths = [] }) => (
   <>
@@ -99,16 +134,46 @@ export const TrafficSignalsLayer = ({
           : '#334155';
       // Offset badge slightly south-east so it never collides with the CCTV camera badge at exact [lat, lng]
       const badgePos = [sig.lat - 0.0014, sig.lng + 0.0016];
+      const signalArms = [
+        {
+          axis: 'ns',
+          positions: [
+            [sig.lat - 0.0018, sig.lng],
+            [sig.lat + 0.0018, sig.lng]
+          ],
+          color: sig.ns_light === 'GREEN' ? '#22c55e' : '#ef4444'
+        },
+        {
+          axis: 'ew',
+          positions: [
+            [sig.lat, sig.lng - 0.0020],
+            [sig.lat, sig.lng + 0.0020]
+          ],
+          color: sig.ew_light === 'GREEN' ? '#22c55e' : '#ef4444'
+        }
+      ];
       return (
         <React.Fragment key={sig.id}>
+          {signalArms.map((arm) => (
+            <React.Fragment key={`${sig.id}-${arm.axis}`}>
+              <Polyline
+                positions={arm.positions}
+                pathOptions={{ color: '#0f172a', weight: 7.5, opacity: 0.72, lineCap: 'butt' }}
+              />
+              <Polyline
+                positions={arm.positions}
+                pathOptions={{ color: arm.color, weight: 4.5, opacity: 0.96, lineCap: 'butt' }}
+              />
+            </React.Fragment>
+          ))}
           <CircleMarker
             center={[sig.lat, sig.lng]}
-            radius={sig.preemption_active ? 10 : 8}
+            radius={sig.preemption_active ? 6 : 4.5}
             pathOptions={{
               color: junctionColor,
-              weight: 2.5,
-              fillColor: sig.ns_light === 'GREEN' ? '#22c55e' : '#ef4444',
-              fillOpacity: 0.5
+              weight: 2,
+              fillColor: '#0f172a',
+              fillOpacity: 0.92
             }}
           />
           <Polyline

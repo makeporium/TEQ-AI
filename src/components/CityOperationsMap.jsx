@@ -185,8 +185,8 @@ const CityOperationsMap = ({
 
       {/* Main Map Container */}
       <div className="relative flex-1 min-h-[380px] w-full">
-        {/* Scale & Compass HUD */}
-        <div className="absolute top-3 left-3 z-[1000] pointer-events-none bg-[#ffffff]/90 border border-[#d2cfc3] px-2 py-1 rounded shadow-sm flex items-center gap-3 font-mono text-[10px] text-[#14171a]">
+        {/* Scale & Compass HUD (bottom-right, clear of top-left AMB-05) */}
+        <div className="absolute bottom-3 right-3 z-[1000] pointer-events-none bg-[#ffffff]/90 border border-[#d2cfc3] px-2 py-1 rounded shadow-sm flex items-center gap-3 font-mono text-[10px] text-[#14171a]">
           <div className="flex items-center gap-1">
             <span className="font-bold">N</span>
             <span className="text-xs">↑</span>
@@ -302,11 +302,11 @@ const CityOperationsMap = ({
             />
           )}
 
-          {/* Multi-Camera Central Delhi CCTV Network */}
+          {/* Multi-Camera Central Delhi CCTV Network (slightly NW of intersection center to avoid overlapping signal pins) */}
           {layers.cameras && cameras.map((cam) => (
             <Marker
               key={cam.camera_id}
-              position={[cam.lat, cam.lng]}
+              position={[cam.lat + 0.0011, cam.lng - 0.0014]}
               icon={createCameraIcon(cam)}
               eventHandlers={{
                 click: () => onInspectNode && onInspectNode({ type: 'camera', data: cam })

@@ -22,11 +22,11 @@ from cctv.yolo_accident_analyzer import yolo_cctv_analyzer
 
 # Initial ambulance fleet deployed within the Central Delhi OSM graph bounding box
 DEFAULT_AMBULANCES = [
-    {'id': 'AMB-01', 'lat': 28.6250, 'lng': 77.2050, 'currentRoad': 'Connaught Outer Circle', 'status': 'Patrolling', 'targetIncident': None, 'eta': '5.0 mins', 'route_coords': [], 'route_idx': 0},
-    {'id': 'AMB-02', 'lat': 28.5890, 'lng': 77.2210, 'currentRoad': 'Lodhi Road', 'status': 'Patrolling', 'targetIncident': None, 'eta': '4.2 mins', 'route_coords': [], 'route_idx': 0},
-    {'id': 'AMB-03', 'lat': 28.6380, 'lng': 77.2280, 'currentRoad': 'Barakhamba Road', 'status': 'Patrolling', 'targetIncident': None, 'eta': '3.8 mins', 'route_coords': [], 'route_idx': 0},
-    {'id': 'AMB-04', 'lat': 28.5990, 'lng': 77.1950, 'currentRoad': 'Chanakyapuri Corridor', 'status': 'Patrolling', 'targetIncident': None, 'eta': '6.1 mins', 'route_coords': [], 'route_idx': 0},
-    {'id': 'AMB-05', 'lat': 28.6450, 'lng': 77.1850, 'currentRoad': 'Pusa Road', 'status': 'Patrolling', 'targetIncident': None, 'eta': '5.5 mins', 'route_coords': [], 'route_idx': 0}
+    {'id': 'AMB-01', 'lat': 28.6245, 'lng': 77.2065, 'currentRoad': 'Connaught Outer Circle', 'status': 'Patrolling', 'targetIncident': None, 'eta': '5.0 mins', 'route_coords': [], 'route_idx': 0},
+    {'id': 'AMB-02', 'lat': 28.5835, 'lng': 77.2255, 'currentRoad': 'Lodhi Road', 'status': 'Patrolling', 'targetIncident': None, 'eta': '4.2 mins', 'route_coords': [], 'route_idx': 0},
+    {'id': 'AMB-03', 'lat': 28.6345, 'lng': 77.2325, 'currentRoad': 'Barakhamba Road', 'status': 'Patrolling', 'targetIncident': None, 'eta': '3.8 mins', 'route_coords': [], 'route_idx': 0},
+    {'id': 'AMB-04', 'lat': 28.6050, 'lng': 77.1915, 'currentRoad': 'Chanakyapuri Corridor', 'status': 'Patrolling', 'targetIncident': None, 'eta': '6.1 mins', 'route_coords': [], 'route_idx': 0},
+    {'id': 'AMB-05', 'lat': 28.6375, 'lng': 77.1945, 'currentRoad': 'Pusa Road', 'status': 'Patrolling', 'targetIncident': None, 'eta': '5.5 mins', 'route_coords': [], 'route_idx': 0}
 ]
 
 MONITORED_CORRIDORS = [
@@ -481,7 +481,7 @@ class CityPulseStreamEngine:
         self._next_video_incident_id += 1
         self._last_camera_incident_at = time.monotonic()
         self.incidents.insert(0, incident)
-        self.incidents = self.incidents[:15]
+        self.incidents = self.incidents[:6]
         save_incident(incident)
 
         self.active_diversion = delhi_router.compute_diversion_corridor(

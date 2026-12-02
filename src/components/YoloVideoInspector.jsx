@@ -21,7 +21,7 @@ const YoloVideoInspector = ({ liveCctvAnalysis }) => {
   const [frameBust, setFrameBust] = useState(Date.now());
   const [loading, setLoading] = useState(false);
   const [confThresh, setConfThresh] = useState(0.25);
-  const [iouThresh, setIouThresh] = useState(0.08);
+  const [iouThresh, setIouThresh] = useState(0.14);
   const [seekFrame, setSeekFrame] = useState(0);
 
   const loadCatalogAndCurrent = useCallback(async () => {
@@ -36,7 +36,7 @@ const YoloVideoInspector = ({ liveCctvAnalysis }) => {
       if (curRes?.status === 'success' && curRes.data) {
         setAnalysis(curRes.data);
         setConfThresh(curRes.data.conf_threshold ?? 0.25);
-        setIouThresh(curRes.data.iou_threshold ?? 0.08);
+        setIouThresh(curRes.data.iou_threshold ?? 0.14);
         setSeekFrame(curRes.data.frame_num ?? 0);
         setFrameBust(Date.now());
       }

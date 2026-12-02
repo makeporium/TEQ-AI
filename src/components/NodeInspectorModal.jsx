@@ -3,7 +3,6 @@ import {
   RiCloseLine,
   RiEyeFill,
   RiCpuFill,
-  RiVideoFill,
   RiRouteFill,
   RiRoadMapFill,
   RiShieldCheckFill,
@@ -38,22 +37,15 @@ const NodeInspectorModal = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-[#14171a] text-white rounded p-3 border border-[#333842]">
             <div className="text-[10px] text-cyan-300 font-bold mb-1.5 flex items-center justify-between">
-              <span>LIVE YOLO FRAME ({activeData.video_file || 'Standby'})</span>
-              <span>{isActive ? 'ACTIVE STREAM' : 'CACHED STATE'}</span>
+              <span>YOLO FRAME ({activeData.video_file || 'Standby'})</span>
+              <span>{isActive ? 'ACTIVE STREAM' : `CACHED #${activeData.frame_num ?? 0}`}</span>
             </div>
-            {isActive ? (
-              <img
-                src={`${API_BASE}/api/cctv/frame?raw=false&t=${encodeURIComponent(activeData.frame_num || Date.now())}`}
-                alt={data.camera_id}
-                className="w-full h-44 object-contain bg-black rounded border border-gray-800"
-              />
-            ) : (
-              <div className="w-full h-44 bg-black/70 rounded border border-gray-800 flex flex-col items-center justify-center text-center p-3 text-[11px] text-gray-300">
-                <RiVideoFill size={24} className="text-gray-500 mb-1" />
-                <span>Last Scanned Clip: {data.video_file}</span>
-                <span className="text-[10px] text-gray-400 mt-1">Frame #{data.frame_num} · Last Seen: {data.last_seen}</span>
-              </div>
-            )}
+            <img
+              src={`${API_BASE}/api/cctv/frame?camera_id=${encodeURIComponent(data.camera_id || '')}&raw=false&t=${encodeURIComponent(activeData.frame_num || Date.now())}`}
+              alt={data.camera_id}
+              className="w-full h-44 object-contain bg-black rounded border border-gray-800"
+              onError={(e) => { e.currentTarget.src = '/cctv_live_frame.jpg'; }}
+            />
           </div>
 
           <div className="bg-white border border-[#d6d3c7] rounded p-3 space-y-2">
@@ -63,14 +55,14 @@ const NodeInspectorModal = ({
             <div className="text-[11px] space-y-1">
               <div>Location: <strong>{data.road}</strong> ({data.lat}, {data.lng})</div>
               <div>Vehicles Detected (YOLOv8n COCO): <strong>{activeData.vehicles_detected ?? 0}</strong></div>
-              <div>Max Pairwise Overlap (IoU): <strong className="text-[#c92a2a]">{calc.max_iou_observed ?? activeData.max_iou ?? 0}</strong> (Trigger &gt; {calc.iou_threshold ?? 0.08})</div>
+              <div>Max Pairwise Overlap (IoU): <strong className="text-[#c92a2a]">{calc.max_iou_observed ?? activeData.max_iou ?? 0}</strong> (Trigger &gt; {calc.iou_threshold ?? 0.14})</div>
               <div>Final Anomaly Score: <strong className="text-[#c92a2a]">{activeData.anomaly_score ?? 0.15}</strong></div>
             </div>
             <div className="p-2 bg-[#f4f3ee] rounded border border-[#e5e2d6] text-[10px] space-y-1">
               <div className="font-bold text-[#14171a]">Scoring Equation:</div>
               <div>• Base = 0.15</div>
               <div>• Density Rule: if vehicles &gt; 4 → max(score, 0.65)</div>
-              <div>• Overlap Rule: if IoU(A,B) &gt; {calc.iou_threshold ?? 0.08} → max(score, 0.88 + min(0.11, 0.1×IoU))</div>
+              <div>• Overlap Rule: if IoU(A,B) &gt; {calc.iou_threshold ?? 0.14} → max(score, 0.88 + min(0.11, 0.1×IoU))</div>
               <div>• Class-Agnostic NMS (`agnostic_nms=True`) prevents duplicate car/bus self-overlap.</div>
             </div>
             {isActive && onOpenYoloTab && (

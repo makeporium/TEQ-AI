@@ -64,8 +64,14 @@ async def get_current_cctv_analysis():
 
 
 @router.get("/frame")
-async def get_cctv_frame(raw: bool = Query(False)):
-    """Returns the latest annotated or raw frame JPEG directly from RAM (no stale caching)."""
+async def get_cctv_frame(raw: bool = Query(False), camera_id: Optional[str] = Query(None)):
+    """Returns the latest annotated or raw frame JPEG directly from RAM (supports per-camera snapshots)."""
+    if camera_id and not raw and camera_id in yolo_cctv_analyzer.camera_frames:
+        return Response(
+            content=yolo_cctv_analyzer.camera_frames[camera_id],
+            media_type="image/jpeg",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"}
+        )
     if yolo_cctv_analyzer.latest_annotated_jpeg is None:
         yolo_cctv_analyzer.process_next_frame(force_read=True)
     img_bytes = yolo_cctv_analyzer.latest_raw_jpeg if raw else yolo_cctv_analyzer.latest_annotated_jpeg

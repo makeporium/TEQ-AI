@@ -135,7 +135,7 @@ export const useTrafficVehicles = ({
           t: ((k / totalPerCorridor) + cIdx * 0.07) % 1.0,
           dir: k % 2 === 0 ? 1 : -1,
           laneOffset: (k % 2 === 0 ? 1 : -1) * 0.00018,
-          divertEligible: k < 2,
+          divertEligible: k < 3,
           speedKmh: 42,
           status: 'FREE_FLOW'
         });

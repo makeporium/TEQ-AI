@@ -45,6 +45,7 @@ class YoloAccidentAnalyzer:
         self._ticks_on_clip = 0
         self.frame_stride = 12  # Advance ~0.4s per 2.5s tick during live rotation; 1 when manual stepping
         self.video_files = self._discover_videos()
+        self.camera_frames: Dict[str, bytes] = {}
         self.camera_states: Dict[str, Dict[str, Any]] = {
             cam["camera_id"]: {
                 **cam,
@@ -55,6 +56,9 @@ class YoloAccidentAnalyzer:
                 "collision_flag": False,
                 "frame_num": 0,
                 "last_seen": "Waiting",
+                "detections": [],
+                "iou_pairs": [],
+                "calculation_breakdown": {},
                 "active": (idx == 0),
             }
             for idx, cam in enumerate(DELHI_CAMERAS)
@@ -63,7 +67,7 @@ class YoloAccidentAnalyzer:
         self.prev_centroids: List[tuple] = []
         self.playback_mode = "playing"  # "playing" | "paused"
         self.conf_threshold = 0.25
-        self.iou_threshold = 0.08
+        self.iou_threshold = 0.14
         self.total_frames = 0
         self.source_fps = 30.0
         self.resolution = [640, 360]
@@ -96,13 +100,36 @@ class YoloAccidentAnalyzer:
             'total_frames': 0,
             'resolution': [640, 360],
             'conf_threshold': 0.25,
-            'iou_threshold': 0.08,
+            'iou_threshold': 0.14,
             'detections': [],
             'iou_pairs': [],
             'calculation_breakdown': {},
             'preview_image_path': '/cctv_live_frame.jpg'
         }
+        self._prewarm_cameras()
         self._open_next_video()
+
+    def _prewarm_cameras(self) -> None:
+        """Capture one real initial annotated frame for all 6 cameras so none appear blank when clicked."""
+        if not self.video_files:
+            return
+        for idx, cam in enumerate(DELHI_CAMERAS):
+            clip = self.video_files[idx % len(self.video_files)]
+            cap = cv2.VideoCapture(clip)
+            if not cap.isOpened():
+                continue
+            total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            pos = min(max(0, total // 3), max(0, total - 1)) if total > 10 else 0
+            cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
+            ret, frame = cap.read()
+            cap.release()
+            if not ret:
+                continue
+            self.current_camera = dict(cam)
+            self.current_video_name = os.path.basename(clip)
+            self.total_frames = total
+            self._analyze_frame(frame, pos)
+        self.current_camera = dict(DELHI_CAMERAS[0])
 
     def _discover_videos(self) -> List[str]:
         """Discovers a mixed rotation of Accident and Normal CCTV videos."""
@@ -269,29 +296,39 @@ class YoloAccidentAnalyzer:
         return {'status': 'success', 'action': action, 'analysis': analysis}
 
     def jump_to_crash_demo(self) -> Dict[str, Any]:
-        """Demo helper: switches to a busy Accident clip frame with multiple vehicles/overlap on a Delhi camera."""
+        """Demo helper: switches to a busy Accident clip frame with genuine vehicle overlap on a Delhi camera."""
         acc_files = [p for p in self.video_files if "RoadAccidents" in p]
         if not acc_files:
             return self.process_next_frame(force_read=True)
-        chosen = random.choice(acc_files)
-        self._open_video_path(chosen)
+        random.shuffle(acc_files)
         best_res = None
-        probes = [15, 45, 90, 140, 200]
-        for pos in probes:
-            if pos >= max(1, self.total_frames):
-                continue
-            self.cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
-            ret, frame = self.cap.read()
-            if not ret:
-                continue
-            res = self._analyze_frame(frame, int(self.cap.get(cv2.CAP_PROP_POS_FRAMES)))
-            if best_res is None or res.get("anomaly_score", 0) > best_res.get("anomaly_score", 0):
-                best_res = res
-                self._last_raw_frame = frame.copy()
-                self._last_frame_num = res["frame_num"]
-            if res.get("collision_flag"):
-                break
-        return best_res or self.process_next_frame(force_read=True)
+        best_frame = None
+        best_clip = acc_files[0]
+        for clip in acc_files[:3]:
+            self._open_video_path(clip)
+            probes = [15, 45, 90, 140, 210, 290]
+            for pos in probes:
+                if pos >= max(1, self.total_frames):
+                    continue
+                self.cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
+                ret, frame = self.cap.read()
+                if not ret:
+                    continue
+                res = self._analyze_frame(frame.copy(), int(self.cap.get(cv2.CAP_PROP_POS_FRAMES)))
+                if best_res is None or res.get("anomaly_score", 0) > best_res.get("anomaly_score", 0):
+                    best_res = res
+                    best_frame = frame.copy()
+                    best_clip = clip
+                if res.get("collision_flag"):
+                    self._last_raw_frame = frame.copy()
+                    self._last_frame_num = res["frame_num"]
+                    return res
+        if best_res and best_frame is not None:
+            self._open_video_path(best_clip)
+            self._last_raw_frame = best_frame.copy()
+            self._last_frame_num = best_res["frame_num"]
+            return self._analyze_frame(best_frame, best_res["frame_num"])
+        return self.process_next_frame(force_read=True)
 
     def process_next_frame(self, force_read: bool = False) -> Dict[str, Any]:
         """
@@ -509,10 +546,12 @@ class YoloAccidentAnalyzer:
             1
         )
 
-        # Encode annotated JPEG in memory and save disk preview for compatibility
+        # Encode annotated JPEG in memory and save per-camera snapshot
         ok_ann, buf_ann = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
         if ok_ann:
-            self.latest_annotated_jpeg = buf_ann.tobytes()
+            jpg_bytes = buf_ann.tobytes()
+            self.latest_annotated_jpeg = jpg_bytes
+            self.camera_frames[self.current_camera['camera_id']] = jpg_bytes
         try:
             os.makedirs("public", exist_ok=True)
             cv2.imwrite(PREVIEW_OUTPUT_PATH, frame)
@@ -522,6 +561,26 @@ class YoloAccidentAnalyzer:
         category = 'Normal Traffic' if 'Normal' in self.current_video_name else 'Accident'
         now_ts = time.strftime("%H:%M:%S")
         cam_id = self.current_camera['camera_id']
+        breakdown = {
+            'model_name': self.model_name,
+            'classes_monitored': VEHICLE_CLASSES,
+            'base_score': 0.15,
+            'vehicle_count': n_veh,
+            'density_boost_applied': density_boost,
+            'max_iou_observed': round(max_iou, 4),
+            'iou_threshold': self.iou_threshold,
+            'conf_threshold': self.conf_threshold,
+            'collision_rule_triggered': collision_detected,
+            'final_anomaly_score': round(anomaly_score, 3),
+            'preprocess_ms': preprocess_ms,
+            'inference_ms': inference_ms,
+            'postprocess_ms': postprocess_ms,
+            'total_pipeline_ms': round(total_ms, 2),
+            'downstream_flow': (
+                'YOLO frame analysis -> Kafka topic cctv-events -> PySpark spatial-temporal join '
+                '-> Kafka fused-events -> RF/XGBoost severity -> SQLite & Dashboard'
+            )
+        }
         for cid, st in self.camera_states.items():
             st['active'] = (cid == cam_id)
         self.camera_states[cam_id] = {
@@ -535,6 +594,9 @@ class YoloAccidentAnalyzer:
             'frame_num': frame_num,
             'total_frames': self.total_frames,
             'last_seen': now_ts,
+            'detections': detected_vehicles,
+            'iou_pairs': iou_pairs[:12],
+            'calculation_breakdown': breakdown,
             'active': True,
         }
 
@@ -566,26 +628,7 @@ class YoloAccidentAnalyzer:
             'iou_threshold': self.iou_threshold,
             'detections': detected_vehicles,
             'iou_pairs': iou_pairs[:12],
-            'calculation_breakdown': {
-                'model_name': self.model_name,
-                'classes_monitored': VEHICLE_CLASSES,
-                'base_score': 0.15,
-                'vehicle_count': n_veh,
-                'density_boost_applied': density_boost,
-                'max_iou_observed': round(max_iou, 4),
-                'iou_threshold': self.iou_threshold,
-                'conf_threshold': self.conf_threshold,
-                'collision_rule_triggered': collision_detected,
-                'final_anomaly_score': round(anomaly_score, 3),
-                'preprocess_ms': preprocess_ms,
-                'inference_ms': inference_ms,
-                'postprocess_ms': postprocess_ms,
-                'total_pipeline_ms': round(total_ms, 2),
-                'downstream_flow': (
-                    'YOLO frame analysis -> Kafka topic cctv-events -> PySpark spatial-temporal join '
-                    '-> Kafka fused-events -> RF/XGBoost severity -> SQLite & Dashboard'
-                )
-            },
+            'calculation_breakdown': breakdown,
             'preview_image_path': '/api/cctv/frame'
         }
         return self.latest_analysis

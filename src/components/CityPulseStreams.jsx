@@ -1,15 +1,17 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   RiVideoFill,
   RiCompass3Fill,
   RiRainyFill,
   RiRoadMapFill,
   RiVolumeUpFill,
+  RiVolumeMuteFill,
   RiDatabase2Fill,
   RiArrowRightLine
 } from 'react-icons/ri';
+import { playAcousticTelemetry } from '../utils/audioSynth';
 
-const StreamCard = ({ num, title, topic, icon: Icon, primaryVal, roleDesc, status = 'REPLAY', accentBorder = 'border-[#d6d3c7]' }) => {
+const StreamCard = ({ num, title, topic, icon: Icon, primaryVal, roleDesc, status = 'REPLAY', accentBorder = 'border-[#d6d3c7]', extraAction = null }) => {
   const badgeColor = status === 'LIVE API' || status === 'KAFKA+SPARK'
     ? 'bg-[#15803d]'
     : status === 'SIMULATED'
@@ -23,9 +25,12 @@ const StreamCard = ({ num, title, topic, icon: Icon, primaryVal, roleDesc, statu
           <Icon size={14} className="text-[#374151] shrink-0" />
           <span>{num}. {title}</span>
         </div>
-        <span className={`text-[8px] font-mono px-1.5 py-0.5 rounded text-white font-bold uppercase shrink-0 ${badgeColor}`}>
-          {status}
-        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          {extraAction}
+          <span className={`text-[8px] font-mono px-1.5 py-0.5 rounded text-white font-bold uppercase shrink-0 ${badgeColor}`}>
+            {status}
+          </span>
+        </div>
       </div>
 
       <div className="bg-[#f4f3ee] border border-[#e5e2d6] rounded px-2 py-1 text-[10px] font-mono font-bold text-[#14171a]">
@@ -49,6 +54,16 @@ const CityPulseStreams = ({ streamMetrics, intersectionState, cctvAnalysis, late
   const sensorP = latestPayloads['sensor-events'] || {};
   const audioP = latestPayloads['audio-events'] || {};
   const fusedP = latestPayloads['fused-events'] || {};
+
+  const [audioListening, setAudioListening] = useState(false);
+  const lastAudioEventRef = useRef(null);
+
+  useEffect(() => {
+    if (!audioListening || !audioP?.event_id) return;
+    if (lastAudioEventRef.current === audioP.event_id) return;
+    lastAudioEventRef.current = audioP.event_id;
+    playAcousticTelemetry(audioP.acoustic_signature || 'SIM_URBAN_FLOW', audioP.peak_db, audioP.peak_freq_hz);
+  }, [audioListening, audioP?.event_id, audioP?.acoustic_signature, audioP?.peak_db, audioP?.peak_freq_hz]);
 
   return (
     <div className="arch-panel rounded-none border border-[#c8c5b8] bg-[#fcfbf9] p-3">
@@ -114,8 +129,26 @@ const CityPulseStreams = ({ streamMetrics, intersectionState, cctvAnalysis, late
           topic="audio-events"
           icon={RiVolumeUpFill}
           primaryVal={`${audioP.peak_db ?? 68.0} dB · ${audioP.acoustic_signature || 'SIM_URBAN_FLOW'}`}
-          roleDesc="Confirms crash impact spikes (>94 dB) & emergency sirens"
+          roleDesc="Synthesized telemetry (>90 dB crash / siren wail) — click Listen to hear Web Audio synth"
           status="SIMULATED"
+          extraAction={(
+            <button
+              onClick={() => {
+                const next = !audioListening;
+                setAudioListening(next);
+                if (next) {
+                  playAcousticTelemetry(audioP.acoustic_signature || 'SIM_SIREN_WAIL', audioP.peak_db || 88, audioP.peak_freq_hz || 1180);
+                }
+              }}
+              className={`text-[8px] font-mono px-1.5 py-0.5 rounded font-bold inline-flex items-center gap-1 transition-all ${
+                audioListening ? 'bg-[#15803d] text-white' : 'bg-[#ece9df] text-[#14171a] border border-[#c8c5b8] hover:bg-[#e2dfd3]'
+              }`}
+              title="Hear Web Audio synthesis of live audio-events telemetry"
+            >
+              {audioListening ? <RiVolumeUpFill size={10} /> : <RiVolumeMuteFill size={10} />}
+              <span>{audioListening ? 'LIVE SOUND ON' : 'HEAR SOUND'}</span>
+            </button>
+          )}
         />
 
         <StreamCard

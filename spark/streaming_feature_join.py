@@ -370,7 +370,11 @@ def create_spark_streaming_pipeline():
         )).alias("value"),
     ).selectExpr("CAST(key AS STRING)", "CAST(value AS STRING)")
 
+    import shutil
     checkpoint_dir = os.path.abspath(os.getenv("SPARK_CHECKPOINT_DIR", "data/spark_checkpoints/fused_events_v2"))
+    if os.path.exists(checkpoint_dir) and not os.path.exists(os.path.join(checkpoint_dir, "metadata")):
+        print(f"[!] Clearing inconsistent Spark checkpoint (missing metadata): {checkpoint_dir}")
+        shutil.rmtree(checkpoint_dir, ignore_errors=True)
     os.makedirs(checkpoint_dir, exist_ok=True)
 
     query = (

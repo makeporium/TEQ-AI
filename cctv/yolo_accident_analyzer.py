@@ -67,7 +67,7 @@ class YoloAccidentAnalyzer:
         self.prev_centroids: List[tuple] = []
         self.playback_mode = "playing"  # "playing" | "paused"
         self.conf_threshold = 0.25
-        self.iou_threshold = 0.14
+        self.iou_threshold = 0.12
         self.total_frames = 0
         self.source_fps = 30.0
         self.resolution = [640, 360]
@@ -100,7 +100,7 @@ class YoloAccidentAnalyzer:
             'total_frames': 0,
             'resolution': [640, 360],
             'conf_threshold': 0.25,
-            'iou_threshold': 0.14,
+            'iou_threshold': 0.12,
             'detections': [],
             'iou_pairs': [],
             'calculation_breakdown': {},

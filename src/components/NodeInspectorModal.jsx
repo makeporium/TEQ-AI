@@ -55,14 +55,14 @@ const NodeInspectorModal = ({
             <div className="text-[11px] space-y-1">
               <div>Location: <strong>{data.road}</strong> ({data.lat}, {data.lng})</div>
               <div>Vehicles Detected (YOLOv8n COCO): <strong>{activeData.vehicles_detected ?? 0}</strong></div>
-              <div>Max Pairwise Overlap (IoU): <strong className="text-[#c92a2a]">{calc.max_iou_observed ?? activeData.max_iou ?? 0}</strong> (Trigger &gt; {calc.iou_threshold ?? 0.14})</div>
+              <div>Max Pairwise Overlap (IoU): <strong className="text-[#c92a2a]">{calc.max_iou_observed ?? activeData.max_iou ?? 0}</strong> (Trigger &gt; {calc.iou_threshold ?? 0.12})</div>
               <div>Final Anomaly Score: <strong className="text-[#c92a2a]">{activeData.anomaly_score ?? 0.15}</strong></div>
             </div>
             <div className="p-2 bg-[#f4f3ee] rounded border border-[#e5e2d6] text-[10px] space-y-1">
               <div className="font-bold text-[#14171a]">Scoring Equation:</div>
               <div>• Base = 0.15</div>
               <div>• Density Rule: if vehicles &gt; 4 → max(score, 0.65)</div>
-              <div>• Overlap Rule: if IoU(A,B) &gt; {calc.iou_threshold ?? 0.14} → max(score, 0.88 + min(0.11, 0.1×IoU))</div>
+              <div>• Overlap Rule: if IoU(A,B) &gt; {calc.iou_threshold ?? 0.12} → max(score, 0.88 + min(0.11, 0.1×IoU))</div>
               <div>• Class-Agnostic NMS (`agnostic_nms=True`) prevents duplicate car/bus self-overlap.</div>
             </div>
             {isActive && onOpenYoloTab && (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 export const FALLBACK_CORRIDOR_PATHS = [
   {
@@ -104,9 +104,29 @@ const interpolatePolyline = (polyline, t) => {
   ];
 };
 
+const createInitialSeeds = (corridorCount) => {
+  const seeds = [];
+  const totalPerCorridor = 6;
+  for (let cIdx = 0; cIdx < corridorCount; cIdx++) {
+    for (let k = 0; k < totalPerCorridor; k++) {
+      seeds.push({
+        id: `VEH-${cIdx + 1}-${k + 1}`,
+        corridorIdx: cIdx,
+        t: ((k / totalPerCorridor) + cIdx * 0.07) % 1.0,
+        dir: k % 2 === 0 ? 1 : -1,
+        laneOffset: (k % 2 === 0 ? 1 : -1) * 0.00022,
+        divertEligible: k < 3,
+        speedKmh: 42,
+        status: 'FREE_FLOW'
+      });
+    }
+  }
+  return seeds;
+};
+
 /**
- * Animates civilian vehicles smoothly along Central Delhi OSM corridors & active diversion bypass,
- * reacting live to red traffic signals and active incident congestion radii.
+ * Animates civilian vehicles continuously along Central Delhi OSM corridors & active diversion bypass
+ * without resetting progress when WebSocket telemetry snapshots arrive every 2.5s.
  */
 export const useTrafficVehicles = ({
   corridorRoadPaths = [],
@@ -120,43 +140,47 @@ export const useTrafficVehicles = ({
   const effectiveCorridors = corridorRoadPaths?.length > 0 ? corridorRoadPaths : FALLBACK_CORRIDOR_PATHS;
   const effectiveSignals = trafficSignals?.length > 0 ? trafficSignals : FALLBACK_SIGNALS;
   const hasDiversion = Boolean(activeDiversion?.polyline && activeDiversion.polyline.length > 1);
+  const corridorCount = effectiveCorridors.length;
+
+  const vehiclesRef = useRef(null);
+  if (!vehiclesRef.current || vehiclesRef.current.length !== corridorCount * 6) {
+    vehiclesRef.current = createInitialSeeds(corridorCount);
+  }
+
+  const latestEnvRef = useRef({
+    effectiveCorridors,
+    effectiveSignals,
+    incidents,
+    corridorDelays,
+    hasDiversion,
+    activeDiversion,
+    speedMultiplier
+  });
+  latestEnvRef.current = {
+    effectiveCorridors,
+    effectiveSignals,
+    incidents,
+    corridorDelays,
+    hasDiversion,
+    activeDiversion,
+    speedMultiplier
+  };
 
   const [vehicles, setVehicles] = useState([]);
-
-  const corridorCount = effectiveCorridors.length;
-  const initialSeeds = useMemo(() => {
-    const seeds = [];
-    const totalPerCorridor = 6;
-    for (let cIdx = 0; cIdx < corridorCount; cIdx++) {
-      for (let k = 0; k < totalPerCorridor; k++) {
-        seeds.push({
-          id: `VEH-${cIdx + 1}-${k + 1}`,
-          corridorIdx: cIdx,
-          t: ((k / totalPerCorridor) + cIdx * 0.07) % 1.0,
-          dir: k % 2 === 0 ? 1 : -1,
-          laneOffset: (k % 2 === 0 ? 1 : -1) * 0.00018,
-          divertEligible: k < 3,
-          speedKmh: 42,
-          status: 'FREE_FLOW'
-        });
-      }
-    }
-    return seeds;
-  }, [corridorCount]);
 
   useEffect(() => {
     if (!enabled) return undefined;
 
-    let state = initialSeeds.map(s => ({ ...s }));
-    const delayMap = new Map((corridorDelays || []).map(d => [d.corridor, d.current_kmh]));
-
     const stepTick = () => {
-      state = state.map((v) => {
-        const corr = effectiveCorridors[v.corridorIdx % effectiveCorridors.length];
+      const env = latestEnvRef.current;
+      const delayMap = new Map((env.corridorDelays || []).map(d => [d.corridor, d.current_kmh]));
+
+      vehiclesRef.current = vehiclesRef.current.map((v) => {
+        const corr = env.effectiveCorridors[v.corridorIdx % env.effectiveCorridors.length];
         if (!corr?.polyline || corr.polyline.length < 2) return v;
 
-        const useDivert = Boolean(hasDiversion && v.divertEligible);
-        const line = useDivert ? activeDiversion.polyline : corr.polyline;
+        const useDivert = Boolean(env.hasDiversion && v.divertEligible);
+        const line = useDivert ? env.activeDiversion.polyline : corr.polyline;
         const axis = corr.axis || 'NS';
 
         const [rawLat, rawLng] = interpolatePolyline(line, v.t);
@@ -166,8 +190,8 @@ export const useTrafficVehicles = ({
         let targetSpeed = Number(delayMap.get(corr.name) || corr.base_speed_kmh || 42);
         let status = useDivert ? 'DIVERTED' : 'FREE_FLOW';
 
-        if (!useDivert && incidents.length > 0) {
-          for (const inc of incidents) {
+        if (!useDivert && env.incidents.length > 0) {
+          for (const inc of env.incidents) {
             const dKm = approxDistKm(lat, lng, inc.lat, inc.lng);
             if (dKm < 0.55) {
               targetSpeed = Math.max(6, Math.round(targetSpeed * (0.18 + 0.35 * (dKm / 0.55))));
@@ -178,9 +202,9 @@ export const useTrafficVehicles = ({
         }
 
         if (!useDivert && status !== 'CONGESTED') {
-          for (const sig of effectiveSignals) {
+          for (const sig of env.effectiveSignals) {
             const dSigKm = approxDistKm(lat, lng, sig.lat, sig.lng);
-            if (dSigKm < 0.22) {
+            if (dSigKm < 0.25) {
               const axisLight = axis === 'NS' ? sig.ns_light : sig.ew_light;
               if (axisLight === 'RED') {
                 targetSpeed = 0;
@@ -191,7 +215,7 @@ export const useTrafficVehicles = ({
           }
         }
 
-        const dtFactor = (targetSpeed / 45.0) * 0.0085 * Math.max(1, speedMultiplier);
+        const dtFactor = (targetSpeed / 45.0) * 0.0095 * Math.max(1, env.speedMultiplier);
         let nextT = v.t + v.dir * dtFactor;
         let nextDir = v.dir;
         if (nextT >= 1.0) {
@@ -208,29 +232,19 @@ export const useTrafficVehicles = ({
           dir: nextDir,
           lat,
           lng,
-          corridorName: useDivert ? `Bypass (${activeDiversion.road || 'Diversion'})` : corr.name,
+          corridorName: useDivert ? `Bypass (${env.activeDiversion.road || 'Diversion'})` : corr.name,
           speedKmh: Math.round(targetSpeed),
           status
         };
       });
 
-      setVehicles(state);
+      setVehicles([...vehiclesRef.current]);
     };
 
     stepTick();
-    const timer = setInterval(stepTick, 140);
+    const timer = setInterval(stepTick, 130);
     return () => clearInterval(timer);
-  }, [
-    enabled,
-    initialSeeds,
-    effectiveCorridors,
-    effectiveSignals,
-    incidents,
-    corridorDelays,
-    hasDiversion,
-    activeDiversion,
-    speedMultiplier
-  ]);
+  }, [enabled, corridorCount]);
 
   const stats = useMemo(() => {
     const out = { total: vehicles.length, freeFlow: 0, signalRed: 0, congested: 0, diverted: 0 };

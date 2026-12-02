@@ -111,6 +111,7 @@ const CityOperationsMap = ({
     traffic: true,
     diversion: true
   });
+  const [legendOpen, setLegendOpen] = useState(true);
 
   const { vehicles, stats: flowStats, effectiveCorridors, effectiveSignals } = useTrafficVehicles({
     corridorRoadPaths,
@@ -185,58 +186,93 @@ const CityOperationsMap = ({
 
       {/* Main Map Container */}
       <div className="relative flex-1 min-h-[380px] w-full">
-        {/* Scale & Compass HUD (bottom-right, clear of top-left AMB-05) */}
-        <div className="absolute bottom-3 right-3 z-[1000] pointer-events-none bg-[#ffffff]/90 border border-[#d2cfc3] px-2 py-1 rounded shadow-sm flex items-center gap-3 font-mono text-[10px] text-[#14171a]">
+        {/* Live Traffic Flow Counters HUD (top-left, always visible above the fold) */}
+        {layers.cars && (
+          <div className="absolute top-2.5 left-2.5 z-[1000] pointer-events-none bg-[#14171a]/92 text-white border border-[#333842] px-2.5 py-1.5 rounded shadow-md font-mono text-[9.5px] flex flex-wrap items-center gap-2">
+            <span className="font-bold text-cyan-300">{flowStats.total} CARS</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#0284c7] border border-white/70" /> Free {flowStats.freeFlow}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f59e0b] border border-white/70" /> @Red {flowStats.signalRed}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#dc2626] border border-white/70" /> Jam {flowStats.congested}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#16a34a] border border-white/70" /> Diverted {flowStats.diverted}</span>
+          </div>
+        )}
+
+        {/* Scale & Compass HUD (bottom-right, clear of top-left HUD & AMB-05) */}
+        <div className="absolute bottom-2.5 right-2.5 z-[1000] pointer-events-none bg-[#ffffff]/90 border border-[#d2cfc3] px-2 py-1 rounded shadow-sm flex items-center gap-3 font-mono text-[9.5px] text-[#14171a]">
           <div className="flex items-center gap-1">
             <span className="font-bold">N</span>
             <span className="text-xs">↑</span>
           </div>
           <div className="border-l border-[#d2cfc3] pl-2 flex items-center gap-1.5">
             <span>0</span>
-            <div className="w-10 h-1 bg-[#14171a]" />
+            <div className="w-8 h-1 bg-[#14171a]" />
             <span>2.5</span>
-            <div className="w-10 h-1 bg-[#5c6370]" />
+            <div className="w-8 h-1 bg-[#5c6370]" />
             <span>5 km</span>
           </div>
         </div>
 
-        {/* Live Traffic Flow Counters HUD (bottom-left over map) */}
-        {layers.cars && (
-          <div className="absolute bottom-3 left-3 z-[1000] pointer-events-none bg-[#14171a]/90 text-white border border-[#333842] px-2.5 py-1.5 rounded shadow-md font-mono text-[9.5px] flex flex-wrap items-center gap-2.5">
-            <span className="font-bold text-cyan-300">{flowStats.total} CARS</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#0284c7]" /> Free {flowStats.freeFlow}</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f59e0b]" /> @Red {flowStats.signalRed}</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#dc2626]" /> Crash Jam {flowStats.congested}</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#16a34a]" /> Diverted {flowStats.diverted}</span>
-          </div>
-        )}
+        {/* Complete Dot Color & Symbol Legend */}
+        <div className="absolute top-2.5 right-2.5 z-[1000] bg-[#ffffff]/95 border border-[#c8c5b8] rounded shadow-md font-mono text-[8.5px] text-[#14171a] max-w-[260px]">
+          <button
+            onClick={() => setLegendOpen(prev => !prev)}
+            className="w-full px-2.5 py-1 bg-[#f4f3ee] hover:bg-[#e5e2d6] border-b border-[#dad7cb] flex items-center justify-between gap-2 font-bold text-[9px] uppercase tracking-wider rounded-t"
+          >
+            <span>MAP LEGEND &amp; DOT COLORS</span>
+            <span>{legendOpen ? '▾' : '▸'}</span>
+          </button>
 
-        {/* Map Legend */}
-        <div className="absolute top-3 right-3 z-[1000] pointer-events-none bg-[#ffffff]/95 border border-[#d2cfc3] p-2 rounded shadow-sm text-[9px] font-mono space-y-1 text-[#333740]">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#0284c7]" />
-            <span>Cars (Blue=Free, Red=Jam, Green=Diverted)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="px-1 bg-[#14171a] text-[#22c55e] rounded text-[8px] font-bold">NS/EW</span>
-            <span>Controlled Intersection Signals</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#c92a2a]" />
-            <span>Incidents (550m Penalty Radius)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded bg-[#0284c7]" />
-            <span>Ambulances &amp; Dijkstra Route</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3 h-0.5 bg-[#15803d]" />
-            <span>{hasRealDiversion ? 'Computed OSM Diversion' : 'Diversion (pending)'}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-[#c92a2a]">H</span>
-            <span>Hospitals</span>
-          </div>
+          {legendOpen && (
+            <div className="p-2 space-y-1.5 leading-tight">
+              <div className="text-[8px] font-bold text-[#5c6370] uppercase">Moving Traffic Car Dots ({flowStats.total})</div>
+              <div className="grid grid-cols-1 gap-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#0284c7] border border-[#0f172a] shrink-0" />
+                  <span><strong>Blue:</strong> Free-flow (35–50 km/h -&gt; LSTM)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b] border border-[#0f172a] shrink-0" />
+                  <span><strong>Amber:</strong> Stopped @ RED Signal (adds drag)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#dc2626] border border-[#0f172a] shrink-0" />
+                  <span><strong>Red:</strong> Crash jam (&lt;550m -&gt; Severity + Dijkstra)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#16a34a] border border-[#0f172a] shrink-0" />
+                  <span><strong>Green:</strong> Diverted via OSM bypass (-28% jam)</span>
+                </div>
+              </div>
+
+              <div className="border-t border-[#eceae0] pt-1 text-[8px] font-bold text-[#5c6370] uppercase">Signals, Nodes &amp; Routes</div>
+              <div className="grid grid-cols-1 gap-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="px-1 bg-[#14171a] text-[#22c55e] rounded text-[7.5px] font-bold shrink-0">NS/EW</span>
+                  <span>Signal Pill (Green Ring = Preempt, Amber = Hold)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-1 bg-[#7c3aed] text-white rounded text-[7.5px] font-bold shrink-0">CAM</span>
+                  <span>CCTV (Purple=Live, Red=Overlap, Gray=Cached)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#c92a2a] border border-white shrink-0" />
+                  <span>Incident Pin (Blue Ring = Selected Target)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b]/40 border border-[#f59e0b] shrink-0" />
+                  <span>LSTM Corridor Delay Zone (Amber/Red Heat)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-1 bg-[#15803d] text-white rounded text-[7.5px] font-bold shrink-0">AMB</span>
+                  <span>Green=Patrol · Blue+Line=Dijkstra Dispatch</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-0.5 bg-[#15803d] shrink-0" />
+                  <span>{hasRealDiversion ? 'Green Dash: Active 35x OSM Diversion' : 'Diversion (pending) · H = Hospitals'}</span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <MapContainer

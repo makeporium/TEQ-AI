@@ -37,6 +37,15 @@ MONITORED_CORRIDORS = [
     {'name': 'Lodhi Road Corridor', 'lat': 28.5890, 'lng': 77.2210, 'free_flow_kmh': 50.0, 'axis': 'NS'},
 ]
 
+SIGNAL_JUNCTIONS = [
+    {'id': 'SIG-DEL-IG-01', 'name': 'India Gate C-Hexagon', 'lat': 28.6129, 'lng': 77.2295, 'primary_axis': 'NS'},
+    {'id': 'SIG-DEL-CP-02', 'name': 'Connaught Outer Circle', 'lat': 28.6315, 'lng': 77.2167, 'primary_axis': 'EW'},
+    {'id': 'SIG-DEL-BK-03', 'name': 'Barakhamba Road', 'lat': 28.6295, 'lng': 77.2285, 'primary_axis': 'EW'},
+    {'id': 'SIG-DEL-ITO-04', 'name': 'ITO Junction', 'lat': 28.6289, 'lng': 77.2400, 'primary_axis': 'EW'},
+    {'id': 'SIG-DEL-LD-05', 'name': 'Lodhi Road Corridor', 'lat': 28.5890, 'lng': 77.2210, 'primary_axis': 'NS'},
+    {'id': 'SIG-DEL-CK-06', 'name': 'Chanakyapuri Corridor', 'lat': 28.5990, 'lng': 77.1950, 'primary_axis': 'NS'},
+]
+
 
 class CityPulseStreamEngine:
     def __init__(self):
@@ -89,6 +98,9 @@ class CityPulseStreamEngine:
         self.demo_speed_multiplier = 1
         self.sim_clock_offset_minutes = 0
         self.manual_signal_override = None  # None | 'NS' | 'EW'
+        self.manual_signal_overrides = {}   # {signal_id: 'NS' | 'EW'}
+        self.traffic_signals = []
+        self.corridor_road_paths = delhi_router.get_corridor_road_paths()
         self._refresh_corridor_forecasts()
 
     def get_demo_state(self) -> dict:
@@ -164,68 +176,146 @@ class CityPulseStreamEngine:
         return target_speed
 
     def _update_intersection_state(self, lstm_speed_kmh: float):
-        """Updates intersection traffic signal controller from real CCTV count, corridor speed, and ambulance dispatch."""
-        active_dispatch = next((a for a in self.ambulances if a['status'] == 'Dispatched'), None)
+        """Updates all 6 Central Delhi intersection traffic signals from YOLO density, corridor delays, crash holds, and dispatched Dijkstra routes."""
+        dispatched_units = [a for a in self.ambulances if a['status'] == 'Dispatched']
         yolo_veh = int(yolo_cctv_analyzer.latest_analysis.get('vehicles_detected', 2))
+        delay_by_name = {d['corridor']: d for d in self.corridor_delays}
+        ns_delay_global = max((d['delay_minutes'] for d in self.corridor_delays if d['axis'] == 'NS'), default=0)
+        ew_delay_global = max((d['delay_minutes'] for d in self.corridor_delays if d['axis'] == 'EW'), default=0)
+        eff_time = self._effective_time_str()
 
-        ns_delay = max((d['delay_minutes'] for d in self.corridor_delays if d['axis'] == 'NS'), default=0)
-        ew_delay = max((d['delay_minutes'] for d in self.corridor_delays if d['axis'] == 'EW'), default=0)
-        ns_q = min(12, max(1, yolo_veh + ns_delay // 2))
-        ew_q = min(12, max(1, round(3 + ew_delay / 2)))
+        signals = []
+        for j_idx, junc in enumerate(SIGNAL_JUNCTIONS):
+            j_lat, j_lng = junc['lat'], junc['lng']
+            corr = delay_by_name.get(junc['name'])
+            j_speed = corr['lstm_15m_kmh'] if corr else lstm_speed_kmh
+            j_delay = corr['delay_minutes'] if corr else (ns_delay_global if junc['primary_axis'] == 'NS' else ew_delay_global)
 
-        if active_dispatch:
-            # Preempt signals toward corridor of approaching emergency vehicle
-            ns_priority = abs(active_dispatch['lat'] - 28.6129) >= abs(active_dispatch['lng'] - 77.2295)
-            ns_light = 'GREEN' if ns_priority else 'RED'
-            ew_light = 'RED' if ns_priority else 'GREEN'
-            preempt = True
-            unit_id = active_dispatch['id']
-            mode_label = "GREEN WAVE PREEMPTION"
-            reason = f"GREEN WAVE PREEMPTION for {unit_id} (ETA {active_dispatch['eta']})"
-        elif self.manual_signal_override in ('NS', 'EW'):
-            ns_light = 'GREEN' if self.manual_signal_override == 'NS' else 'RED'
-            ew_light = 'RED' if self.manual_signal_override == 'NS' else 'GREEN'
-            preempt = False
-            unit_id = None
-            mode_label = f"OPERATOR OVERRIDE ({self.manual_signal_override})"
-            reason = f"Operator forced {self.manual_signal_override} GREEN phase for demo"
-        else:
-            preempt = False
-            unit_id = None
-            mode_label = "ADAPTIVE QUEUE BALANCING"
-            if ns_q >= ew_q:
-                ns_light, ew_light = 'GREEN', 'RED'
-                reason = f"Adaptive Priority -> N/S Corridor (NS Queue {ns_q} >= EW {ew_q}, LSTM {lstm_speed_kmh} km/h)"
+            # Queue estimation from live corridor speed & nearby YOLO camera observation
+            is_active_cam_junc = (yolo_cctv_analyzer.latest_analysis.get('road') == junc['name'])
+            cam_veh = yolo_veh if is_active_cam_junc else max(1, min(5, round(2 + j_delay / 3)))
+            ns_q = min(12, max(1, (cam_veh if junc['primary_axis'] == 'NS' else 2) + (j_delay // 2 if junc['primary_axis'] == 'NS' else ns_delay_global // 3)))
+            ew_q = min(12, max(1, (cam_veh if junc['primary_axis'] == 'EW' else 2) + (j_delay // 2 if junc['primary_axis'] == 'EW' else ew_delay_global // 3)))
+
+            # Check whether any Dispatched ambulance's upcoming Dijkstra route passes within 650m
+            preempt_unit = None
+            preempt_dist_m = None
+            preempt_axis = None
+            for amb in dispatched_units:
+                pts = amb.get('route_coords') or []
+                idx_start = min(len(pts) - 1, int(amb.get('route_idx', 0))) if pts else 0
+                upcoming = pts[idx_start:] or [[amb['lat'], amb['lng']]]
+                best_d_km = 999.0
+                best_pt_idx = 0
+                for p_i, pt in enumerate(upcoming):
+                    d_km = math.hypot((pt[0] - j_lat) * 111.0, (pt[1] - j_lng) * 97.0)
+                    if d_km < best_d_km:
+                        best_d_km = d_km
+                        best_pt_idx = p_i
+                if best_d_km <= 0.65 and (preempt_dist_m is None or best_d_km * 1000 < preempt_dist_m):
+                    preempt_unit = amb['id']
+                    preempt_dist_m = int(round(best_d_km * 1000))
+                    # Determine travel axis along upcoming Dijkstra edge
+                    p_a = upcoming[max(0, best_pt_idx - 1)]
+                    p_b = upcoming[min(len(upcoming) - 1, best_pt_idx + 1)]
+                    if abs(p_b[0] - p_a[0]) >= abs(p_b[1] - p_a[1]):
+                        preempt_axis = 'NS'
+                    else:
+                        preempt_axis = 'EW'
+
+            # Check whether an active crash sits near this signal requiring Diversion Hold
+            near_incident = None
+            for inc in self.incidents:
+                d_inc_km = math.hypot((inc['lat'] - j_lat) * 111.0, (inc['lng'] - j_lng) * 97.0)
+                if d_inc_km <= 0.55 and (near_incident is None or d_inc_km < near_incident[0]):
+                    near_incident = (d_inc_km, inc)
+
+            override = self.manual_signal_overrides.get(junc['id']) or self.manual_signal_override
+
+            if preempt_unit:
+                ns_light = 'GREEN' if preempt_axis == 'NS' else 'RED'
+                ew_light = 'RED' if preempt_axis == 'NS' else 'GREEN'
+                mode_label = 'GREEN WAVE PREEMPTION'
+                reason = f"Green-Wave for {preempt_unit} ({preempt_dist_m}m on Dijkstra path) -> {preempt_axis} GREEN"
+            elif override in ('NS', 'EW'):
+                ns_light = 'GREEN' if override == 'NS' else 'RED'
+                ew_light = 'RED' if override == 'NS' else 'GREEN'
+                mode_label = f"OPERATOR OVERRIDE ({override})"
+                reason = f"Manual operator locked {override} GREEN phase"
+            elif near_incident and self.diversion_enabled:
+                # Hold main crash-facing axis RED to encourage bypass onto diversion detour
+                hold_axis = junc['primary_axis']
+                ns_light = 'RED' if hold_axis == 'NS' else 'GREEN'
+                ew_light = 'GREEN' if hold_axis == 'NS' else 'RED'
+                mode_label = 'DIVERSION HOLD'
+                reason = f"Diverting traffic around {near_incident[1]['id']} ({int(near_incident[0]*1000)}m) -> holding {hold_axis} RED"
             else:
-                ns_light, ew_light = 'RED', 'GREEN'
-                reason = f"Adaptive Priority -> E/W Corridor (EW Queue {ew_q} > NS {ns_q}, LSTM {lstm_speed_kmh} km/h)"
+                # Stagger base cycle lightly by junction index + adaptive queue comparison
+                mode_label = 'ADAPTIVE QUEUE BALANCING'
+                if ns_q > ew_q or (ns_q == ew_q and (j_idx % 2 == 0)):
+                    ns_light, ew_light = 'GREEN', 'RED'
+                    reason = f"Adaptive Priority -> N/S (NS {ns_q} >= EW {ew_q}, LSTM {j_speed} km/h)"
+                else:
+                    ns_light, ew_light = 'RED', 'GREEN'
+                    reason = f"Adaptive Priority -> E/W (EW {ew_q} > NS {ns_q}, LSTM {j_speed} km/h)"
 
-        self.intersection_state = {
-            'corridor_name': 'India Gate C-Hexagon / AIIMS Corridor',
-            'ns_light': ns_light,
-            'ew_light': ew_light,
-            'mode_label': mode_label,
-            'densities': {
-                'North': max(1, ns_q // 2 + (ns_q % 2)),
-                'South': max(1, ns_q // 2),
-                'East': max(1, ew_q // 2 + (ew_q % 2)),
-                'West': max(1, ew_q // 2),
-            },
-            'formula_breakdown': {
+            signals.append({
+                'id': junc['id'],
+                'name': junc['name'],
+                'lat': j_lat,
+                'lng': j_lng,
+                'primary_axis': junc['primary_axis'],
+                'ns_light': ns_light,
+                'ew_light': ew_light,
+                'mode_label': mode_label,
+                'preemption_active': bool(preempt_unit),
+                'preemption_unit': preempt_unit,
+                'preemption_dist_m': preempt_dist_m,
+                'diversion_hold': bool(near_incident and self.diversion_enabled and not preempt_unit),
                 'ns_queue': ns_q,
                 'ew_queue': ew_q,
-                'ns_delay_min': ns_delay,
-                'ew_delay_min': ew_delay,
-                'ns_formula': f"min(12, max(1, yolo_veh({yolo_veh}) + ns_delay({ns_delay})//2)) = {ns_q}",
-                'ew_formula': f"min(12, max(1, round(3 + ew_delay({ew_delay})/2))) = {ew_q}",
+                'lstm_speed_kmh': j_speed,
+                'delay_minutes': j_delay,
+                'override': override,
+                'reason': reason,
+                'updated_at': eff_time,
+            })
+
+        self.traffic_signals = signals
+
+        # Focus summary state for backward compatibility: prefer first preempted signal, else India Gate
+        focus = next((s for s in signals if s['preemption_active']), None) or signals[0]
+        preempt_count = sum(1 for s in signals if s['preemption_active'])
+        hold_count = sum(1 for s in signals if s['diversion_hold'])
+        self.intersection_state = {
+            'corridor_name': focus['name'],
+            'focus_signal_id': focus['id'],
+            'ns_light': focus['ns_light'],
+            'ew_light': focus['ew_light'],
+            'mode_label': focus['mode_label'],
+            'densities': {
+                'North': max(1, focus['ns_queue'] // 2 + (focus['ns_queue'] % 2)),
+                'South': max(1, focus['ns_queue'] // 2),
+                'East': max(1, focus['ew_queue'] // 2 + (focus['ew_queue'] % 2)),
+                'West': max(1, focus['ew_queue'] // 2),
             },
-            'preemption_active': preempt,
-            'preemption_unit': unit_id,
-            'reason': reason,
+            'formula_breakdown': {
+                'ns_queue': focus['ns_queue'],
+                'ew_queue': focus['ew_queue'],
+                'ns_delay_min': ns_delay_global,
+                'ew_delay_min': ew_delay_global,
+                'ns_formula': f"min(12, max(1, yolo_veh({yolo_veh}) + ns_delay({ns_delay_global})//3)) = {focus['ns_queue']}",
+                'ew_formula': f"min(12, max(1, cam_or_delay + ew_delay({ew_delay_global})//2)) = {focus['ew_queue']}",
+            },
+            'preemption_active': focus['preemption_active'],
+            'preemption_unit': focus['preemption_unit'],
+            'preempted_signals_count': preempt_count,
+            'diversion_hold_count': hold_count,
+            'reason': focus['reason'],
             'lstm_corridor_speed_kmh': lstm_speed_kmh,
             'yolo_vehicles_observed': yolo_veh,
             'diversion_active': self.diversion_enabled,
-            'updated_at': self._effective_time_str(),
+            'updated_at': eff_time,
         }
 
     def compute_and_activate_diversion(self, incident_id: str | None = None) -> dict:
@@ -658,7 +748,7 @@ class CityPulseStreamEngine:
             'dispatch': dispatch_result,
         }
 
-    def demo_control(self, action: str, minutes: int = 5, multiplier: int = 1, axis: str | None = None) -> dict:
+    def demo_control(self, action: str, minutes: int = 5, multiplier: int = 1, axis: str | None = None, signal_id: str | None = None) -> dict:
         """Interactive presentation controls: advance time, trigger crash clip, toggle automation/speed/signals."""
         act = (action or "").lower()
         if act == "advance_time":
@@ -701,9 +791,22 @@ class CityPulseStreamEngine:
         elif act == "set_speed":
             self.demo_speed_multiplier = max(1, min(4, int(multiplier)))
         elif act == "signal_override":
-            self.manual_signal_override = axis if axis in ('NS', 'EW') else None
+            if signal_id:
+                if axis in ('NS', 'EW'):
+                    self.manual_signal_overrides[signal_id] = axis
+                else:
+                    self.manual_signal_overrides.pop(signal_id, None)
+            else:
+                self.manual_signal_override = axis if axis in ('NS', 'EW') else None
+                if axis is None:
+                    self.manual_signal_overrides.clear()
             self._refresh_corridor_forecasts()
-        return {'status': 'success', 'demo_state': self.get_demo_state(), 'intersection_state': self.intersection_state}
+        return {
+            'status': 'success',
+            'demo_state': self.get_demo_state(),
+            'intersection_state': self.intersection_state,
+            'traffic_signals': self.traffic_signals,
+        }
 
     async def start(self):
         """Continuous stream loop driving YOLO frames, corridor updates, Kafka publishing & WS broadcast."""
@@ -869,6 +972,8 @@ class CityPulseStreamEngine:
                     'latest_kafka_payloads': self.latest_kafka_payloads,
                     'active_diversion': self.active_diversion,
                     'intersection_state': self.intersection_state,
+                    'traffic_signals': self.traffic_signals,
+                    'corridor_road_paths': self.corridor_road_paths,
                     'corridor_delays': self.corridor_delays,
                     'prediction_curve': self.prediction_curve,
                 })

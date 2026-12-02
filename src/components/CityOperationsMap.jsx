@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, CircleMarker, Polyline } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
+import {
+  TrafficVehiclesLayer,
+  TrafficSignalsLayer
+} from './TrafficMapLayers';
+import { useTrafficVehicles } from '../hooks/useTrafficVehicles';
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -86,19 +91,35 @@ const CityOperationsMap = ({
   ambulances = [],
   incidents = [],
   cameras = [],
+  trafficSignals = [],
+  corridorRoadPaths = [],
   selectedIncidentId = null,
   onSelectIncident = null,
   onInspectNode = null,
+  onSignalOverride = null,
   activeDiversion = null,
   corridorDelays = [],
-  predictionCurve = []
+  predictionCurve = [],
+  speedMultiplier = 1
 }) => {
   const [layers, setLayers] = useState({
+    cars: true,
+    signals: true,
     incidents: true,
     cameras: true,
     fleet: true,
     traffic: true,
     diversion: true
+  });
+
+  const { vehicles, stats: flowStats, effectiveSignals } = useTrafficVehicles({
+    corridorRoadPaths,
+    activeDiversion,
+    trafficSignals,
+    incidents,
+    corridorDelays,
+    speedMultiplier,
+    enabled: layers.cars
   });
 
   const toggleLayer = (key) => {
@@ -139,6 +160,8 @@ const CityOperationsMap = ({
 
         <div className="flex items-center gap-1.5 text-[10px] font-mono flex-wrap">
           {[
+            { key: 'cars', label: 'TRAFFIC CARS' },
+            { key: 'signals', label: 'SIGNALS' },
             { key: 'incidents', label: 'INCIDENTS' },
             { key: 'cameras', label: 'CCTV NODES' },
             { key: 'fleet', label: 'AMBULANCES' },
@@ -177,19 +200,34 @@ const CityOperationsMap = ({
           </div>
         </div>
 
+        {/* Live Traffic Flow Counters HUD (bottom-left over map) */}
+        {layers.cars && (
+          <div className="absolute bottom-3 left-3 z-[1000] pointer-events-none bg-[#14171a]/90 text-white border border-[#333842] px-2.5 py-1.5 rounded shadow-md font-mono text-[9.5px] flex flex-wrap items-center gap-2.5">
+            <span className="font-bold text-cyan-300">{flowStats.total} CARS</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#0284c7]" /> Free {flowStats.freeFlow}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f59e0b]" /> @Red {flowStats.signalRed}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#dc2626]" /> Crash Jam {flowStats.congested}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#16a34a]" /> Diverted {flowStats.diverted}</span>
+          </div>
+        )}
+
         {/* Map Legend */}
         <div className="absolute top-3 right-3 z-[1000] pointer-events-none bg-[#ffffff]/95 border border-[#d2cfc3] p-2 rounded shadow-sm text-[9px] font-mono space-y-1 text-[#333740]">
           <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#0284c7]" />
+            <span>Cars (Blue=Free, Red=Jam, Green=Diverted)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="px-1 bg-[#14171a] text-[#22c55e] rounded text-[8px] font-bold">NS/EW</span>
+            <span>Controlled Intersection Signals</span>
+          </div>
+          <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#c92a2a]" />
-            <span>Incidents</span>
+            <span>Incidents (550m Penalty Radius)</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded bg-[#0284c7]" />
-            <span>Ambulances & Dijkstra Route</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b] opacity-70" />
-            <span>Corridor LSTM Speed Zone</span>
+            <span>Ambulances &amp; Dijkstra Route</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-3 h-0.5 bg-[#15803d]" />
@@ -245,6 +283,20 @@ const CityOperationsMap = ({
               </Popup>
             </CircleMarker>
           ))}
+
+          {/* Moving Civilian Cars (Reacting to Signals, Crash Congestion & Diversions) */}
+          {layers.cars && (
+            <TrafficVehiclesLayer vehicles={vehicles} />
+          )}
+
+          {/* Multi-Intersection Controlled Traffic Signals */}
+          {layers.signals && (
+            <TrafficSignalsLayer
+              signals={effectiveSignals}
+              onSignalOverride={onSignalOverride}
+              onInspectSignal={(sig) => onInspectNode && onInspectNode({ type: 'signal', data: sig })}
+            />
+          )}
 
           {/* Multi-Camera Central Delhi CCTV Network */}
           {layers.cameras && cameras.map((cam) => (

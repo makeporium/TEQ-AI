@@ -19,6 +19,7 @@ const NodeInspectorModal = ({
   latestPayloads = {},
   onDispatch,
   onDivert,
+  onSignalOverride,
   onOpenYoloTab
 }) => {
   if (!node) return null;
@@ -263,6 +264,39 @@ const NodeInspectorModal = ({
     );
   };
 
+  const renderSignalView = () => (
+    <div className="bg-white border border-[#d6d3c7] rounded p-3 space-y-3 text-xs">
+      <div className="flex items-center justify-between border-b border-[#eceae0] pb-1.5">
+        <span className="font-bold text-[#15803d]">INTERSECTION SIGNAL {data.id} — {data.name}</span>
+        <span className={`px-2 py-0.5 rounded text-[10px] font-bold text-white ${
+          data.preemption_active ? 'bg-[#15803d]' : data.diversion_hold ? 'bg-[#d97706]' : 'bg-[#0284c7]'
+        }`}>
+          {data.mode_label}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
+        <div className="bg-[#f4f3ee] p-2 rounded">N/S Phase: <strong className={data.ns_light === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}>{data.ns_light}</strong></div>
+        <div className="bg-[#f4f3ee] p-2 rounded">E/W Phase: <strong className={data.ew_light === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}>{data.ew_light}</strong></div>
+        <div className="bg-[#f4f3ee] p-2 rounded">N/S vs E/W Queue: <strong>{data.ns_queue} vs {data.ew_queue}</strong></div>
+        <div className="bg-[#f4f3ee] p-2 rounded">LSTM Speed: <strong>{data.lstm_speed_kmh} km/h</strong></div>
+      </div>
+      <div className="p-2.5 bg-[#f8fafc] border border-[#cbd5e1] rounded text-[11px] space-y-1">
+        <div className="font-bold">Signal Priority Controller Decision:</div>
+        <div>{data.reason}</div>
+        <div className="text-[10px] text-[#5c6370]">
+          Hierarchy: 1) Green-Wave Preemption (within 650m of a Dispatched Ambulance Dijkstra Path) → 2) Operator Override → 3) Diversion Hold (within 550m of Crash when Bypass Active) → 4) Adaptive Queue Balancing.
+        </div>
+      </div>
+      {onSignalOverride && (
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => { onSignalOverride('NS', data.id); onClose(); }} className="px-3 py-1.5 bg-[#15803d] text-white rounded text-[11px] font-bold">Force N/S GREEN</button>
+          <button onClick={() => { onSignalOverride('EW', data.id); onClose(); }} className="px-3 py-1.5 bg-[#0284c7] text-white rounded text-[11px] font-bold">Force E/W GREEN</button>
+          <button onClick={() => { onSignalOverride(null, data.id); onClose(); }} className="px-3 py-1.5 bg-[#14171a] text-white rounded text-[11px] font-bold">Resume Auto AI</button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="fixed inset-0 z-[3200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
       <div className="w-full max-w-4xl bg-[#fcfbf9] border-2 border-[#14171a] shadow-2xl font-mono text-[#14171a] max-h-[90vh] flex flex-col overflow-hidden">
@@ -288,6 +322,7 @@ const NodeInspectorModal = ({
           {type === 'incident' && renderIncidentView()}
           {type === 'ambulance' && renderAmbulanceView()}
           {type === 'corridor' && renderCorridorView()}
+          {type === 'signal' && renderSignalView()}
           <div className="text-[10px] text-[#5c6370] flex items-center gap-1.5 pt-1">
             <RiShieldCheckFill className="text-[#15803d]" size={13} />
             <span>Every score above is computed live on backend startup models, OSMnx graph weights, or YOLOv8n frames.</span>

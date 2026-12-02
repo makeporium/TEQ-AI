@@ -29,6 +29,8 @@ function App() {
   const [inspectedNode, setInspectedNode] = useState(null);
   const [activeDiversion, setActiveDiversion] = useState(null);
   const [intersectionState, setIntersectionState] = useState(null);
+  const [trafficSignals, setTrafficSignals] = useState([]);
+  const [corridorRoadPaths, setCorridorRoadPaths] = useState([]);
   const [corridorDelays, setCorridorDelays] = useState([]);
   const [predictionCurve, setPredictionCurve] = useState([]);
   const [feedbackNotice, setFeedbackNotice] = useState(null);
@@ -107,6 +109,12 @@ function App() {
     }
     if (lastMessage.intersection_state) {
       setIntersectionState(lastMessage.intersection_state);
+    }
+    if (lastMessage.traffic_signals && Array.isArray(lastMessage.traffic_signals)) {
+      setTrafficSignals(lastMessage.traffic_signals);
+    }
+    if (lastMessage.corridor_road_paths && Array.isArray(lastMessage.corridor_road_paths)) {
+      setCorridorRoadPaths(lastMessage.corridor_road_paths);
     }
     if (lastMessage.corridor_delays) {
       setCorridorDelays(lastMessage.corridor_delays);
@@ -208,6 +216,9 @@ function App() {
     if (res?.status === 'success') {
       if (res.demo_state) setDemoState(res.demo_state);
       if (res.intersection_state) setIntersectionState(res.intersection_state);
+      if (res.traffic_signals && Array.isArray(res.traffic_signals)) {
+        setTrafficSignals(res.traffic_signals);
+      }
       if (action === 'advance_time') {
         showNotification(`TIME ADVANCED +${extra.minutes || 5}m -> Sim Clock ${res.demo_state?.sim_time}`);
       } else if (action === 'trigger_crash') {
@@ -257,12 +268,16 @@ function App() {
                   ambulances={ambulances}
                   incidents={incidents}
                   cameras={cameras}
+                  trafficSignals={trafficSignals}
+                  corridorRoadPaths={corridorRoadPaths}
                   selectedIncidentId={selectedIncident?.id}
                   onSelectIncident={setSelectedIncidentId}
                   onInspectNode={setInspectedNode}
+                  onSignalOverride={(axis, signalId) => handleDemoControl('signal_override', { axis, signal_id: signalId })}
                   activeDiversion={activeDiversion}
                   corridorDelays={corridorDelays}
                   predictionCurve={predictionCurve}
+                  speedMultiplier={demoState?.demo_speed_multiplier || 1}
                 />
               </div>
 
@@ -320,7 +335,16 @@ function App() {
           <div className="flex-1 flex flex-col">
             <IntersectionSimulation
               intersectionState={intersectionState}
-              onSignalOverride={(axis) => handleDemoControl('signal_override', { axis })}
+              trafficSignals={trafficSignals}
+              corridorRoadPaths={corridorRoadPaths}
+              ambulances={ambulances}
+              incidents={incidents}
+              activeDiversion={activeDiversion}
+              corridorDelays={corridorDelays}
+              speedMultiplier={demoState?.demo_speed_multiplier || 1}
+              onSignalOverride={(axis, signalId) => handleDemoControl('signal_override', { axis, signal_id: signalId })}
+              onDivert={handleDivert}
+              onDispatch={handleDispatch}
             />
           </div>
         )}
@@ -339,6 +363,7 @@ function App() {
         latestPayloads={latestPayloads}
         onDispatch={handleDispatch}
         onDivert={handleDivert}
+        onSignalOverride={(axis, signalId) => handleDemoControl('signal_override', { axis, signal_id: signalId })}
         onOpenYoloTab={() => setActiveTab('yolo')}
       />
 

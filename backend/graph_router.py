@@ -18,6 +18,7 @@ class DelhiGraphRouter:
     def __init__(self):
         self.graph = None
         self.nodes_dict = {}
+        self._cached_corridor_paths = None
         self._initialize_graph()
 
     def _initialize_graph(self):
@@ -305,6 +306,105 @@ class DelhiGraphRouter:
             'exit': [round(exit_lat, 5), round(exit_lng, 5)],
             **route
         }
+
+    def get_corridor_road_paths(self) -> list:
+        """Return cached real OSM road polylines across Central Delhi intersections for live traffic animation."""
+        if self._cached_corridor_paths is not None:
+            return self._cached_corridor_paths
+
+        corridor_specs = [
+            {
+                'id': 'COR-CP-IG',
+                'name': 'Connaught Circle -> Barakhamba -> India Gate',
+                'axis': 'NS',
+                'base_speed_kmh': 44.0,
+                'waypoints': [(28.6315, 77.2167), (28.6295, 77.2285), (28.6129, 77.2295)],
+            },
+            {
+                'id': 'COR-CP-ITO',
+                'name': 'Connaught Circle -> Barakhamba -> ITO',
+                'axis': 'EW',
+                'base_speed_kmh': 42.0,
+                'waypoints': [(28.6315, 77.2167), (28.6295, 77.2285), (28.6289, 77.2400)],
+            },
+            {
+                'id': 'COR-ITO-LD',
+                'name': 'ITO Junction -> India Gate -> Lodhi Rd',
+                'axis': 'NS',
+                'base_speed_kmh': 46.0,
+                'waypoints': [(28.6289, 77.2400), (28.6129, 77.2295), (28.5890, 77.2210)],
+            },
+            {
+                'id': 'COR-LD-CK',
+                'name': 'Lodhi Rd -> Chanakyapuri Corridor',
+                'axis': 'EW',
+                'base_speed_kmh': 48.0,
+                'waypoints': [(28.5890, 77.2210), (28.5990, 77.1950)],
+            },
+            {
+                'id': 'COR-CK-CP',
+                'name': 'Chanakyapuri -> RML -> Connaught Circle',
+                'axis': 'NS',
+                'base_speed_kmh': 43.0,
+                'waypoints': [(28.5990, 77.1950), (28.6258, 77.2020), (28.6315, 77.2167)],
+            },
+            {
+                'id': 'COR-IG-AIIMS',
+                'name': 'India Gate -> AIIMS Trauma Corridor',
+                'axis': 'NS',
+                'base_speed_kmh': 47.0,
+                'waypoints': [(28.6129, 77.2295), (28.5890, 77.2210), (28.5685, 77.2090)],
+            },
+        ]
+
+        # Ensure base weights exist once before computing corridor polylines
+        for _, _, d in self.graph.edges(data=True):
+            if 'weight' not in d:
+                spd = max(float(d.get('speed_kmh', 35.0)) * (1000.0 / 3600.0), 2.0)
+                d['weight'] = float(d.get('length', 100.0)) / spd
+
+        paths = []
+        for spec in corridor_specs:
+            full_pts = []
+            wps = spec['waypoints']
+            for idx in range(len(wps) - 1):
+                o_lat, o_lng = wps[idx]
+                d_lat, d_lng = wps[idx + 1]
+                s_node = self._find_nearest_node(o_lat, o_lng)
+                t_node = self._find_nearest_node(d_lat, d_lng)
+                try:
+                    n_ids = nx.shortest_path(self.graph, source=s_node, target=t_node, weight='weight')
+                except nx.NetworkXNoPath:
+                    n_ids = [s_node, t_node]
+                seg_pts = [
+                    [
+                        round(float(self.graph.nodes[n].get('y', self.graph.nodes[n].get('lat', o_lat))), 5),
+                        round(float(self.graph.nodes[n].get('x', self.graph.nodes[n].get('lng', o_lng))), 5),
+                    ]
+                    for n in n_ids
+                ]
+                if full_pts and seg_pts:
+                    full_pts.extend(seg_pts[1:])
+                else:
+                    full_pts.extend(seg_pts)
+            # Downsample if very dense while preserving endpoints
+            if len(full_pts) > 36:
+                step = max(1, len(full_pts) // 32)
+                sampled = full_pts[::step]
+                if sampled[-1] != full_pts[-1]:
+                    sampled.append(full_pts[-1])
+                full_pts = sampled
+            paths.append({
+                'id': spec['id'],
+                'name': spec['name'],
+                'axis': spec['axis'],
+                'base_speed_kmh': spec['base_speed_kmh'],
+                'polyline': full_pts,
+            })
+
+        self._cached_corridor_paths = paths
+        return paths
+
 
 # Global singleton
 delhi_router = DelhiGraphRouter()

@@ -17,6 +17,7 @@ class DemoControlRequest(BaseModel):
     minutes: Optional[int] = 5
     multiplier: Optional[int] = 1
     axis: Optional[str] = None
+    signal_id: Optional[str] = None
 
 
 @router.post("/demo/control")
@@ -27,6 +28,7 @@ async def control_demo_simulation(req: DemoControlRequest):
         minutes=req.minutes or 5,
         multiplier=req.multiplier or 1,
         axis=req.axis,
+        signal_id=req.signal_id,
     )
 
 

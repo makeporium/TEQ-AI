@@ -111,6 +111,8 @@ async def websocket_telemetry_endpoint(websocket: WebSocket):
         'demo_state': stream_engine.get_demo_state(),
         'active_diversion': stream_engine.active_diversion,
         'intersection_state': stream_engine.intersection_state,
+        'traffic_signals': stream_engine.traffic_signals,
+        'corridor_road_paths': stream_engine.corridor_road_paths,
         'corridor_delays': stream_engine.corridor_delays,
         'prediction_curve': stream_engine.prediction_curve,
     }

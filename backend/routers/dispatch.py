@@ -57,7 +57,9 @@ async def get_current_diversion():
 async def get_intersection_state():
     return {
         "status": "success",
-        "data": stream_engine.intersection_state
+        "data": stream_engine.intersection_state,
+        "signals": stream_engine.traffic_signals,
+        "corridor_road_paths": stream_engine.corridor_road_paths,
     }
 
 

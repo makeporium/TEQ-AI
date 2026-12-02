@@ -256,12 +256,12 @@ const CityOperationsMap = ({
             <CircleMarker
               key={`corr-${c.corridor}`}
               center={[c.lat, c.lng]}
-              radius={c.severity === 'high' ? 40 : c.severity === 'medium' ? 30 : 22}
+              radius={c.severity === 'high' ? 32 : c.severity === 'medium' ? 24 : 18}
               pathOptions={{
                 color: c.severity === 'high' ? '#ef4444' : '#f59e0b',
                 fillColor: c.severity === 'high' ? '#ef4444' : '#f59e0b',
-                fillOpacity: c.severity === 'high' ? 0.25 : 0.16,
-                weight: 1
+                fillOpacity: c.severity === 'high' ? 0.14 : 0.08,
+                weight: 0.8
               }}
               eventHandlers={{
                 click: () => onInspectNode && onInspectNode({ type: 'corridor', data: c })

@@ -120,7 +120,7 @@ const Header = ({
               <div className="text-[9px] font-mono text-[#666d7a] uppercase">CITY</div>
               <div className="text-xs font-bold font-mono text-[#14171a] flex items-center gap-1">
                 <span>New Delhi</span>
-                <span className="text-[9px] text-[#5c6370] font-normal">| 6,792 OSM NODES</span>
+                <span className="text-[9px] text-[#5c6370] font-normal">| 6,792 OSM NODES · LIVE TRAFFIC v2</span>
               </div>
             </div>
           </div>

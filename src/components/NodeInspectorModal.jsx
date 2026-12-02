@@ -17,6 +17,8 @@ const NodeInspectorModal = ({
   onClose,
   cctvAnalysis,
   latestPayloads = {},
+  trafficSignals = [],
+  corridorDelays = [],
   onDispatch,
   onDivert,
   onSignalOverride,
@@ -203,6 +205,63 @@ const NodeInspectorModal = ({
             >
               COMPUTE & ACTIVATE 35× OSM BYPASS DIVERSION
             </button>
+          </div>
+        </div>
+
+        {/* Card 4: Affected Intersection Signals & How Traffic Data Feeds Algorithms */}
+        <div className="bg-white border border-[#d6d3c7] rounded p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eceae0] pb-1.5">
+            <span className="text-xs font-bold text-[#15803d]">
+              4. INTERSECTION SIGNAL CONTROLLERS &amp; LIVE TRAFFIC DATA LOOP
+            </span>
+            <span className="text-[9.5px] text-[#5c6370]">
+              Traffic -&gt; LSTM -&gt; Kafka/Spark -&gt; Severity &amp; Dijkstra
+            </span>
+          </div>
+
+          {trafficSignals.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[10px]">
+              {trafficSignals.map((sig) => (
+                <div
+                  key={sig.id}
+                  className={`p-2 rounded border ${
+                    sig.preemption_active
+                      ? 'bg-emerald-50 border-emerald-400'
+                      : sig.diversion_hold
+                        ? 'bg-amber-50 border-amber-400'
+                        : 'bg-[#faf9f5] border-[#e5e2d6]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 font-bold">
+                    <span className="truncate">{sig.id.replace('SIG-DEL-', '')} · {sig.name}</span>
+                    <span className={`px-1 rounded text-[8.5px] text-white ${
+                      sig.preemption_active ? 'bg-[#15803d]' : sig.diversion_hold ? 'bg-[#d97706]' : 'bg-[#475569]'
+                    }`}>
+                      {sig.preemption_active ? 'GREEN WAVE' : sig.diversion_hold ? 'DIVERT' : 'ADAPTIVE'}
+                    </span>
+                  </div>
+                  <div className="mt-1">
+                    N/S: <strong className={sig.ns_light === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}>{sig.ns_light}</strong> ({sig.ns_queue}) ·{' '}
+                    E/W: <strong className={sig.ew_light === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}>{sig.ew_light}</strong> ({sig.ew_queue})
+                  </div>
+                  <div className="text-[9px] text-[#5c6370] mt-0.5 truncate" title={sig.reason}>{sig.reason}</div>
+                  {onSignalOverride && (
+                    <div className="grid grid-cols-3 gap-1 mt-1.5 text-[8.5px]">
+                      <button onClick={() => onSignalOverride('NS', sig.id)} className="py-0.5 bg-[#15803d] text-white rounded font-bold">Force NS</button>
+                      <button onClick={() => onSignalOverride('EW', sig.id)} className="py-0.5 bg-[#0284c7] text-white rounded font-bold">Force EW</button>
+                      <button onClick={() => onSignalOverride(null, sig.id)} className="py-0.5 bg-[#14171a] text-white rounded font-bold">Auto</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="p-2 bg-[#f8fafc] border border-[#cbd5e1] rounded text-[10px] space-y-0.5">
+            <div className="font-bold text-[#0f172a]">How This Live Traffic Feeds Every Algorithm:</div>
+            <div>• <strong>PyTorch LSTM:</strong> Reads live corridor speeds &amp; signal RED queue drag ({corridorDelays[0]?.corridor || 'Delhi'}: {corridorDelays[0]?.current_kmh ?? ml.predicted_speed_15m ?? 35} km/h -&gt; +15m forecast).</div>
+            <div>• <strong>Kafka + Spark (`sensor-events` -&gt; `fused-events`):</strong> Streams corridor `speed_drop_pct` ({sev.speed_drop_pct ?? ml.speed_drop_pct ?? 0}%) which escalates XGBoost severity when &gt;= 45%.</div>
+            <div>• <strong>OSM Dijkstra:</strong> Penalizes edges near slow traffic corridors (&lt; 650m) &amp; crash radii (&lt; 550m), then switches ahead intersections to <strong>GREEN WAVE</strong>.</div>
           </div>
         </div>
       </div>

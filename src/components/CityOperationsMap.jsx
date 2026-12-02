@@ -112,7 +112,7 @@ const CityOperationsMap = ({
     diversion: true
   });
 
-  const { vehicles, stats: flowStats, effectiveSignals } = useTrafficVehicles({
+  const { vehicles, stats: flowStats, effectiveCorridors, effectiveSignals } = useTrafficVehicles({
     corridorRoadPaths,
     activeDiversion,
     trafficSignals,
@@ -286,7 +286,11 @@ const CityOperationsMap = ({
 
           {/* Moving Civilian Cars (Reacting to Signals, Crash Congestion & Diversions) */}
           {layers.cars && (
-            <TrafficVehiclesLayer vehicles={vehicles} />
+            <TrafficVehiclesLayer
+              vehicles={vehicles}
+              showRoadSpines={true}
+              corridorRoadPaths={effectiveCorridors}
+            />
           )}
 
           {/* Multi-Intersection Controlled Traffic Signals */}

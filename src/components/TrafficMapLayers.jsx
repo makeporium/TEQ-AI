@@ -65,12 +65,12 @@ export const TrafficVehiclesLayer = ({ vehicles = [], showRoadSpines = false, co
         <CircleMarker
           key={v.id}
           center={[v.lat, v.lng]}
-          radius={v.status === 'DIVERTED' || v.status === 'CONGESTED' ? 4.2 : 3.4}
+          radius={v.status === 'DIVERTED' || v.status === 'CONGESTED' ? 5.5 : 4.5}
           pathOptions={{
             color: '#ffffff',
-            weight: 1,
+            weight: 1.4,
             fillColor: color,
-            fillOpacity: 0.92
+            fillOpacity: 0.95
           }}
         >
           <Tooltip direction="top" offset={[0, -4]} opacity={0.95}>
@@ -91,64 +91,88 @@ export const TrafficSignalsLayer = ({
   onInspectSignal = null
 }) => (
   <>
-    {signals.map((sig) => (
-      <Marker
-        key={sig.id}
-        position={[sig.lat, sig.lng]}
-        icon={createSignalIcon(sig)}
-      >
-        <Popup>
-          <div className="font-mono text-xs min-w-[215px] space-y-1.5">
-            <div className="flex items-center justify-between gap-2 border-b border-gray-200 pb-1">
-              <strong className="text-[#14171a]">{sig.name}</strong>
-              <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold text-white ${
-                sig.preemption_active ? 'bg-[#15803d]' : sig.diversion_hold ? 'bg-[#d97706]' : 'bg-[#0284c7]'
-              }`}>
-                {sig.preemption_active ? 'GREEN WAVE' : sig.diversion_hold ? 'DIVERT HOLD' : 'ADAPTIVE'}
-              </span>
-            </div>
-            <div className="text-[10px] space-y-0.5">
-              <div>
-                N/S Signal: <strong className={sig.ns_light === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}>{sig.ns_light}</strong>
-                {' · '}
-                E/W Signal: <strong className={sig.ew_light === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}>{sig.ew_light}</strong>
+    {signals.map((sig) => {
+      const junctionColor = sig.preemption_active
+        ? '#16a34a'
+        : sig.diversion_hold
+          ? '#d97706'
+          : '#334155';
+      // Offset badge slightly south-east so it never collides with the CCTV camera badge at exact [lat, lng]
+      const badgePos = [sig.lat - 0.0014, sig.lng + 0.0016];
+      return (
+        <React.Fragment key={sig.id}>
+          <CircleMarker
+            center={[sig.lat, sig.lng]}
+            radius={sig.preemption_active ? 10 : 8}
+            pathOptions={{
+              color: junctionColor,
+              weight: 2.5,
+              fillColor: sig.ns_light === 'GREEN' ? '#22c55e' : '#ef4444',
+              fillOpacity: 0.5
+            }}
+          />
+          <Polyline
+            positions={[[sig.lat, sig.lng], badgePos]}
+            pathOptions={{ color: junctionColor, weight: 1.5, dashArray: '2,3', opacity: 0.85 }}
+          />
+          <Marker
+            position={badgePos}
+            icon={createSignalIcon(sig)}
+          >
+            <Popup>
+              <div className="font-mono text-xs min-w-[215px] space-y-1.5">
+                <div className="flex items-center justify-between gap-2 border-b border-gray-200 pb-1">
+                  <strong className="text-[#14171a]">{sig.name}</strong>
+                  <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold text-white ${
+                    sig.preemption_active ? 'bg-[#15803d]' : sig.diversion_hold ? 'bg-[#d97706]' : 'bg-[#0284c7]'
+                  }`}>
+                    {sig.preemption_active ? 'GREEN WAVE' : sig.diversion_hold ? 'DIVERT HOLD' : 'ADAPTIVE'}
+                  </span>
+                </div>
+                <div className="text-[10px] space-y-0.5">
+                  <div>
+                    N/S Signal: <strong className={sig.ns_light === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}>{sig.ns_light}</strong>
+                    {' · '}
+                    E/W Signal: <strong className={sig.ew_light === 'GREEN' ? 'text-[#15803d]' : 'text-[#c92a2a]'}>{sig.ew_light}</strong>
+                  </div>
+                  <div>Queues: <strong>NS {sig.ns_queue}</strong> vs <strong>EW {sig.ew_queue}</strong> · LSTM <strong>{sig.lstm_speed_kmh} km/h</strong></div>
+                  <div className="text-[#4a505c]">{sig.reason}</div>
+                </div>
+                {onSignalOverride && (
+                  <div className="grid grid-cols-3 gap-1 pt-1 text-[9px]">
+                    <button
+                      onClick={() => onSignalOverride('NS', sig.id)}
+                      className="py-1 bg-[#15803d] hover:bg-[#166534] text-white rounded font-bold"
+                    >
+                      Force N/S
+                    </button>
+                    <button
+                      onClick={() => onSignalOverride('EW', sig.id)}
+                      className="py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded font-bold"
+                    >
+                      Force E/W
+                    </button>
+                    <button
+                      onClick={() => onSignalOverride(null, sig.id)}
+                      className="py-1 bg-[#14171a] hover:bg-[#333] text-white rounded font-bold"
+                    >
+                      Auto AI
+                    </button>
+                  </div>
+                )}
+                {onInspectSignal && (
+                  <button
+                    onClick={() => onInspectSignal(sig)}
+                    className="w-full py-1 bg-[#f4f3ee] hover:bg-[#e5e2d6] border border-[#c8c5b8] text-[#14171a] rounded text-[9.5px] font-bold"
+                  >
+                    GOD&apos;S EYE SIGNAL MATH ➔
+                  </button>
+                )}
               </div>
-              <div>Queues: <strong>NS {sig.ns_queue}</strong> vs <strong>EW {sig.ew_queue}</strong> · LSTM <strong>{sig.lstm_speed_kmh} km/h</strong></div>
-              <div className="text-[#4a505c]">{sig.reason}</div>
-            </div>
-            {onSignalOverride && (
-              <div className="grid grid-cols-3 gap-1 pt-1 text-[9px]">
-                <button
-                  onClick={() => onSignalOverride('NS', sig.id)}
-                  className="py-1 bg-[#15803d] hover:bg-[#166534] text-white rounded font-bold"
-                >
-                  Force N/S
-                </button>
-                <button
-                  onClick={() => onSignalOverride('EW', sig.id)}
-                  className="py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded font-bold"
-                >
-                  Force E/W
-                </button>
-                <button
-                  onClick={() => onSignalOverride(null, sig.id)}
-                  className="py-1 bg-[#14171a] hover:bg-[#333] text-white rounded font-bold"
-                >
-                  Auto AI
-                </button>
-              </div>
-            )}
-            {onInspectSignal && (
-              <button
-                onClick={() => onInspectSignal(sig)}
-                className="w-full py-1 bg-[#f4f3ee] hover:bg-[#e5e2d6] border border-[#c8c5b8] text-[#14171a] rounded text-[9.5px] font-bold"
-              >
-                GOD&apos;S EYE SIGNAL MATH ➔
-              </button>
-            )}
-          </div>
-        </Popup>
-      </Marker>
-    ))}
+            </Popup>
+          </Marker>
+        </React.Fragment>
+      );
+    })}
   </>
 );

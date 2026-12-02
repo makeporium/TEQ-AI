@@ -195,16 +195,18 @@ class DelhiGraphRouter:
         rain_friction_factor: float = 1.0,
         incident_penalty: float = 1.0,
         incident_zones: list = None,
-        avoid_zone: dict = None
+        avoid_zone: dict = None,
+        corridor_zones: list = None
     ) -> dict:
         """
         Runs Dijkstra's algorithm to find minimum travel-time path.
         Correctly handles NetworkX MultiDiGraph parallel edges, OSM road speeds,
-        localized incident congestion penalties, and weather friction.
+        localized incident congestion penalties, live corridor traffic speeds, and weather friction.
         """
         start_node = self._find_nearest_node(orig_lat, orig_lng)
         target_node = self._find_nearest_node(dest_lat, dest_lng)
         zones = list(incident_zones or [])
+        traffic_zones = list(corridor_zones or [])
         penalized_edges = 0
 
         # Dynamic edge weight calculation
@@ -224,7 +226,18 @@ class DelhiGraphRouter:
                 d['_mid_lat'] = mid_lat
                 d['_mid_lng'] = mid_lng
 
-            # Apply corridor forecast congestion & localized penalty near active incident coords (~500m radius)
+            # Apply live observed corridor traffic speed degradation within 650m of congested corridors
+            for tz in traffic_zones:
+                tz_speed = float(tz.get('current_kmh', base_speed))
+                if tz_speed < local_speed:
+                    d_lat = (mid_lat - tz.get('lat', 0.0)) * 111.0
+                    d_lng = (mid_lng - tz.get('lng', 0.0)) * 97.0
+                    dist_km = math.sqrt(d_lat * d_lat + d_lng * d_lng)
+                    if dist_km < 0.65:
+                        blend = 1.0 - (dist_km / 0.65) * 0.5
+                        local_speed = min(local_speed, max(10.0, tz_speed / max(0.5, blend)))
+
+            # Apply corridor forecast congestion & localized penalty near active incident coords (~550m radius)
             for z in zones:
                 d_lat = (mid_lat - z.get('lat', 0.0)) * 111.0
                 d_lng = (mid_lng - z.get('lng', 0.0)) * 97.0

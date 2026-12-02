@@ -123,9 +123,10 @@ class CityPulseStreamEngine:
         return (datetime.now() + timedelta(minutes=self.sim_clock_offset_minutes)).strftime("%H:%M:%S")
 
     def _refresh_corridor_forecasts(self):
-        """Compute rolling LSTM 15-min forecasts and derived travel delays across all 5 Delhi corridors."""
+        """Compute rolling LSTM 15-min forecasts and derived travel delays across all 5 Delhi corridors using live signal queues, incidents, and diversion relief."""
         delays = []
         target_speed = 35.0
+        sig_by_name = {s['name']: s for s in self.traffic_signals}
         for c in MONITORED_CORRIDORS:
             hist = self.corridor_histories[c['name']]
             base = c['free_flow_kmh']
@@ -135,7 +136,22 @@ class CityPulseStreamEngine:
                 d_km = math.hypot((c['lat'] - inc['lat']) * 111.0, (c['lng'] - inc['lng']) * 97.0)
                 if d_km < 0.7:
                     near_penalty = max(near_penalty, (1.0 - d_km / 0.7) * (0.45 + 0.1 * inc.get('severity', 2)))
-            cur_speed = max(9.0, round(base * (1.0 - near_penalty) + random.uniform(-1.5, 1.5), 1))
+            if self.diversion_enabled and near_penalty > 0:
+                near_penalty *= 0.72  # Active bypass diverts civilian load out of incident zone
+
+            # Incorporate live traffic signal Red-light queue drag along corridor's axis
+            sig = sig_by_name.get(c['name'])
+            signal_drag = 0.0
+            queued_veh = 2
+            if sig:
+                axis_light = sig['ns_light'] if c['axis'] == 'NS' else sig['ew_light']
+                queued_veh = sig['ns_queue'] if c['axis'] == 'NS' else sig['ew_queue']
+                if sig.get('preemption_active'):
+                    signal_drag = -0.05  # Green wave clears emergency flow
+                elif axis_light == 'RED':
+                    signal_drag = min(0.28, 0.08 + queued_veh * 0.025)
+
+            cur_speed = max(9.0, round(base * max(0.2, 1.0 - near_penalty - signal_drag) + random.uniform(-1.2, 1.2), 1))
             hist.append(cur_speed)
             if len(hist) > 5:
                 del hist[0]
@@ -147,6 +163,8 @@ class CityPulseStreamEngine:
                 'lng': c['lng'],
                 'free_flow_kmh': base,
                 'current_kmh': cur_speed,
+                'queued_vehicles': queued_veh,
+                'signal_phase': (sig['ns_light'] if c['axis'] == 'NS' else sig['ew_light']) if sig else 'GREEN',
                 'history_5_steps': [round(float(x), 1) for x in hist],
                 'lstm_15m_kmh': lstm_15m,
                 'delay_minutes': delay_min,
@@ -546,6 +564,7 @@ class CityPulseStreamEngine:
             predicted_speed_kmh=predicted_speed,
             rain_friction_factor=rain_factor,
             incident_zones=self.incidents,
+            corridor_zones=self.corridor_delays,
         )
 
         amb['status'] = 'Dispatched'
@@ -612,6 +631,7 @@ class CityPulseStreamEngine:
                 predicted_speed_kmh=predicted_speed_kmh,
                 rain_friction_factor=rain_factor,
                 incident_zones=self.incidents,
+                corridor_zones=self.corridor_delays,
             )
             options.append((route['eta_seconds'], ambulance, route))
             all_unit_etas.append({

@@ -361,6 +361,8 @@ function App() {
         onClose={() => setInspectedNode(null)}
         cctvAnalysis={cctvAnalysis}
         latestPayloads={latestPayloads}
+        trafficSignals={trafficSignals}
+        corridorDelays={corridorDelays}
         onDispatch={handleDispatch}
         onDivert={handleDivert}
         onSignalOverride={(axis, signalId) => handleDemoControl('signal_override', { axis, signal_id: signalId })}

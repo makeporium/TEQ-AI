@@ -11,6 +11,18 @@ import {
 } from 'react-icons/ri';
 import { TbAmbulance } from 'react-icons/tb';
 
+const EVENT_STYLE_MAP = {
+  DISPATCH: { icon: TbAmbulance, iconColor: 'text-[#0284c7]' },
+  TRAFFIC: { icon: RiRouteLine, iconColor: 'text-[#15803d]' },
+  SYSTEM: { icon: RiCheckboxCircleFill, iconColor: 'text-[#0284c7]' },
+  INCIDENTS: { icon: RiAlarmWarningFill, iconColor: 'text-[#c92a2a]' },
+};
+
+const normalizeCategory = (type) => {
+  if (type === 'CCTV_REPLAY' || type === 'CITIZEN_SOS') return 'INCIDENTS';
+  return type || 'SYSTEM';
+};
+
 const LiveEventLog = ({ events }) => {
   const [filter, setFilter] = useState('ALL');
 
@@ -31,9 +43,15 @@ const LiveEventLog = ({ events }) => {
 
   const allEvents = events && events.length > 0 ? events : defaultEvents;
 
-  const filteredEvents = filter === 'ALL' 
-    ? allEvents 
-    : allEvents.filter(e => e.type === filter);
+  const filteredEvents = filter === 'ALL'
+    ? allEvents
+    : allEvents.filter(e => normalizeCategory(e.type) === filter);
+
+  const countForTab = (tab) => (
+    tab === 'ALL'
+      ? allEvents.length
+      : allEvents.filter(e => normalizeCategory(e.type) === tab).length
+  );
 
   return (
     <div className="arch-panel rounded-none border border-[#c8c5b8] flex flex-col h-full bg-[#fcfbf9] overflow-hidden">
@@ -58,13 +76,13 @@ const LiveEventLog = ({ events }) => {
           <button
             key={tab}
             onClick={() => setFilter(tab)}
-            className={`px-2 py-0.5 rounded transition-all font-semibold ${
+            className={`px-2 py-0.5 rounded transition-all font-semibold whitespace-nowrap ${
               filter === tab
                 ? 'bg-[#14171a] text-white'
                 : 'text-[#5c6370] hover:text-[#14171a] hover:bg-[#eae8df]'
             }`}
           >
-            {tab}
+            {tab} ({countForTab(tab)})
           </button>
         ))}
       </div>
@@ -72,7 +90,10 @@ const LiveEventLog = ({ events }) => {
       {/* Event Items Stream */}
       <div className="flex-1 overflow-y-auto divide-y divide-[#eceae2] p-2 space-y-1 font-mono text-xs">
         {filteredEvents.map((evt) => {
-          const Icon = evt.icon || RiAlertFill;
+          const cat = normalizeCategory(evt.type);
+          const fallbackStyle = EVENT_STYLE_MAP[cat] || { icon: RiAlertFill, iconColor: 'text-[#14171a]' };
+          const Icon = evt.icon || fallbackStyle.icon;
+          const iconColor = evt.iconColor || fallbackStyle.iconColor;
           return (
             <div 
               key={evt.id} 
@@ -86,7 +107,7 @@ const LiveEventLog = ({ events }) => {
               </span>
 
               {/* Icon */}
-              <div className={`shrink-0 pt-0.5 ${evt.iconColor || 'text-[#14171a]'}`}>
+              <div className={`shrink-0 pt-0.5 ${iconColor}`}>
                 <Icon size={14} />
               </div>
 

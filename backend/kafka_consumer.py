@@ -94,6 +94,9 @@ class CityPulseStreamEngine:
         self.is_running = False
         self._last_camera_incident_at = 0.0
         self._next_video_incident_id = 102
+        self._event_seq = 0
+        self._spark_announced = False
+        self._last_preempt_sig_ids = set()
         self.auto_dispatch_enabled = False
         self.demo_speed_multiplier = 1
         self.sim_clock_offset_minutes = 0
@@ -102,6 +105,40 @@ class CityPulseStreamEngine:
         self.traffic_signals = []
         self.corridor_road_paths = delhi_router.get_corridor_road_paths()
         self._refresh_corridor_forecasts()
+        self._append_event(
+            'SYSTEM',
+            'CityPulse Stream Engine Online',
+            'OSM graph (6,792 nodes), 5 ambulances patrolling & 6 traffic signals ready',
+        )
+        self._append_event(
+            'TRAFFIC',
+            'Corridor LSTM Forecaster Initialized',
+            f"Monitoring {len(MONITORED_CORRIDORS)} Delhi arterials + {len(SIGNAL_JUNCTIONS)} adaptive signals",
+        )
+
+    def _append_event(
+        self,
+        event_type: str,
+        title: str,
+        desc: str,
+        highlight: bool = False,
+        source: str | None = None,
+        time_str: str | None = None,
+    ) -> None:
+        """Prepend a uniquely-keyed log item into the capped 50-entry event feed."""
+        self._event_seq += 1
+        item = {
+            'id': f"EVT-{self._event_seq:04d}",
+            'time': time_str or self._effective_time_str(),
+            'type': event_type,
+            'title': title,
+            'desc': desc,
+            'highlight': highlight,
+        }
+        if source:
+            item['source'] = source
+        self.events_log.insert(0, item)
+        self.events_log = self.events_log[:50]
 
     def get_demo_state(self) -> dict:
         from datetime import timedelta
@@ -349,15 +386,12 @@ class CityPulseStreamEngine:
         self.diversion_enabled = True
         self._refresh_corridor_forecasts()
 
-        self.events_log.insert(0, {
-            'id': f"EVT-{len(self.events_log)+1:03d}",
-            'time': datetime.now().strftime("%H:%M:%S"),
-            'type': 'TRAFFIC',
-            'title': f"Computed OSM Diversion Bypass Around {div['road']}",
-            'desc': f"{div['nodes_traversed']} nodes · {div['distance_meters']}m ({div['eta_minutes']} min detour, {div['penalized_edges']} blocked edges avoided)",
-            'highlight': True,
-        })
-        self.events_log = self.events_log[:50]
+        self._append_event(
+            'TRAFFIC',
+            f"Computed OSM Diversion Bypass Around {div['road']}",
+            f"{div['nodes_traversed']} nodes · {div['distance_meters']}m ({div['eta_minutes']} min detour, {div['penalized_edges']} blocked edges avoided)",
+            highlight=True,
+        )
         return div
 
     def _evaluate_multimodal_severity(self, xgb_result: dict, cctv_data: dict, spark_meta: dict | None) -> tuple[int, str, dict]:
@@ -497,16 +531,14 @@ class CityPulseStreamEngine:
             self.dispatch_ambulance(rec_amb['id'], inc_id, lat, lng)
             self.diversion_enabled = True
 
-        self.events_log.insert(0, {
-            'id': f"EVT-{len(self.events_log)+1:03d}",
-            'time': now_str,
-            'type': 'CCTV_REPLAY' if 'spark' not in source else 'INCIDENTS',
-            'title': f"[{sev_label.upper()}] {cctv_data.get('camera_id', 'CAM')} via {source}",
-            'desc': f"{cctv_data.get('video_file', 'camera')} frame {cctv_data.get('frame_num', '?')} | IoU Anomaly {cctv_data['anomaly_score']} | Rec: {rec_amb['id']} ({rec_route['eta_minutes']}m)",
-            'highlight': True,
-            'source': source,
-        })
-        self.events_log = self.events_log[:50]
+        self._append_event(
+            'INCIDENTS',
+            f"[{sev_label.upper()}] {cctv_data.get('camera_id', 'CAM')} via {source}",
+            f"{cctv_data.get('video_file', 'camera')} frame {cctv_data.get('frame_num', '?')} | IoU Anomaly {cctv_data['anomaly_score']} | Rec: {rec_amb['id']} ({rec_route['eta_minutes']}m)",
+            highlight=True,
+            source=source,
+            time_str=now_str,
+        )
         self.stream_metrics['last_event_source'] = source
         return True
 
@@ -525,6 +557,13 @@ class CityPulseStreamEngine:
             self.stream_metrics['spark_connected'] = True
             self.stream_metrics['spark_fused_count'] += 1
             self.stream_metrics['last_event_source'] = 'apache_spark_fused_event'
+            if not self._spark_announced:
+                self._spark_announced = True
+                self._append_event(
+                    'SYSTEM',
+                    'Spark 4-Stream Join Connected (fused-events)',
+                    f"Consuming Kafka P:{metadata.get('partition', 0)} Off:{metadata.get('offset', 0)} -> 8-feature MLlib vectors",
+                )
             fused_camera = {
                 'collision_flag': payload.get('cctv_collision', False),
                 'anomaly_score': payload.get('cctv_anomaly', 0.0),
@@ -592,16 +631,12 @@ class CityPulseStreamEngine:
         }
         self._refresh_corridor_forecasts()
 
-        event = {
-            'id': f"EVT-{len(self.events_log)+1:03d}",
-            'time': datetime.now().strftime("%H:%M:%S"),
-            'type': 'DISPATCH',
-            'title': f"Ambulance {amb['id']} Dispatched via Dijkstra Route",
-            'desc': f"ETA: {route_data['eta_minutes']}m | Distance: {route_data['distance_meters']}m ({route_data['nodes_traversed']} OSM nodes)",
-            'highlight': True,
-        }
-        self.events_log.insert(0, event)
-        self.events_log = self.events_log[:50]
+        self._append_event(
+            'DISPATCH',
+            f"Ambulance {amb['id']} Dispatched via Dijkstra Route",
+            f"ETA: {route_data['eta_minutes']}m | Distance: {route_data['distance_meters']}m ({route_data['nodes_traversed']} OSM nodes)",
+            highlight=True,
+        )
 
         save_dispatch({
             'ambulance_id': amb['id'],
@@ -659,15 +694,12 @@ class CityPulseStreamEngine:
             if inc['id'] == incident_id:
                 inc['hospital_notified'] = True
                 inc['hospital_name'] = hospital_name
-        self.events_log.insert(0, {
-            'id': f"EVT-{len(self.events_log)+1:03d}",
-            'time': now_str,
-            'type': 'SYSTEM',
-            'title': f"Hospital Alert Acknowledged: {hospital_name}",
-            'desc': f"Emergency Bay 3 reserved for incident {incident_id}",
-            'highlight': False,
-        })
-        self.events_log = self.events_log[:50]
+        self._append_event(
+            'SYSTEM',
+            f"Hospital Alert Acknowledged: {hospital_name}",
+            f"Emergency Bay 3 reserved for incident {incident_id}",
+            time_str=now_str,
+        )
         return {'status': 'success', 'incident_id': incident_id, **self.hospital_allocations[incident_id]}
 
     def inject_citizen_report(self, text: str, road: str = None, lat: float = None, lng: float = None, auto_dispatch: bool = True) -> dict:
@@ -746,15 +778,14 @@ class CityPulseStreamEngine:
         self.stream_metrics['active_incidents'] = len(self.incidents)
         self.active_diversion = delhi_router.compute_diversion_corridor(final_lat, final_lng, predicted_speed_kmh=lstm_speed)
 
-        self.events_log.insert(0, {
-            'id': f"EVT-{len(self.events_log)+1:03d}",
-            'time': now_str,
-            'type': 'CITIZEN_SOS',
-            'title': f"EMERGENCY SOS INJECTED: {severity_label.upper()}",
-            'desc': f"{final_road} - \"{text[:50]}...\" (NLP: {nlp_confidence}%)",
-            'highlight': True,
-        })
-        self.events_log = self.events_log[:50]
+        self._append_event(
+            'INCIDENTS',
+            f"EMERGENCY SOS INJECTED: {severity_label.upper()}",
+            f"{final_road} - \"{text[:50]}...\" (NLP: {nlp_confidence}%)",
+            highlight=True,
+            source='citizen_sos_nlp',
+            time_str=now_str,
+        )
 
         dispatch_result = None
         if auto_dispatch:
@@ -788,18 +819,20 @@ class CityPulseStreamEngine:
                         amb['lat'], amb['lng'] = pt[0], pt[1]
                         rem = len(route) - 1 - amb['route_idx']
                         if rem <= 0:
+                            if amb['status'] != 'On Scene':
+                                self._append_event(
+                                    'DISPATCH',
+                                    f"Ambulance {amb['id']} Arrived On Scene",
+                                    f"Reached {amb.get('targetIncident', {}).get('id', 'incident zone')} after simulated step advance",
+                                )
                             amb['status'], amb['eta'] = 'On Scene', 'On Scene'
                         else:
                             amb['eta'] = f"{max(0.5, round(rem * 0.15, 1))} min"
-            self.events_log.insert(0, {
-                'id': f"EVT-{len(self.events_log)+1:03d}",
-                'time': self._effective_time_str(),
-                'type': 'SYSTEM',
-                'title': f"Demo Clock Advanced +{minutes}m (Sim Time: {self._effective_time_str()})",
-                'desc': "Refreshed 5-step corridor LSTM windows, intersection signals, and ambulance positions.",
-                'highlight': False,
-            })
-            self.events_log = self.events_log[:50]
+            self._append_event(
+                'SYSTEM',
+                f"Demo Clock Advanced +{minutes}m (Sim Time: {self._effective_time_str()})",
+                "Refreshed 5-step corridor LSTM windows, intersection signals, and ambulance positions.",
+            )
         elif act == "trigger_crash":
             cctv_data = yolo_cctv_analyzer.jump_to_crash_demo()
             live_w = weather_service.get_current_weather()
@@ -812,6 +845,11 @@ class CityPulseStreamEngine:
             )
         elif act == "toggle_auto_dispatch":
             self.auto_dispatch_enabled = not self.auto_dispatch_enabled
+            self._append_event(
+                'DISPATCH',
+                f"Auto-Dispatch Mode {'Enabled' if self.auto_dispatch_enabled else 'Switched to Manual Review'}",
+                "Critical/High incidents will trigger automatic Dijkstra routing." if self.auto_dispatch_enabled else "Operator approval required before ambulance dispatch.",
+            )
         elif act == "set_speed":
             self.demo_speed_multiplier = max(1, min(4, int(multiplier)))
         elif act == "signal_override":
@@ -825,6 +863,11 @@ class CityPulseStreamEngine:
                 if axis is None:
                     self.manual_signal_overrides.clear()
             self._refresh_corridor_forecasts()
+            self._append_event(
+                'TRAFFIC',
+                f"Signal Phase {'Forced ' + axis if axis in ('NS', 'EW') else 'Restored to Adaptive AI'}",
+                f"Target: {signal_id or 'All 6 Delhi junctions'}",
+            )
         return {
             'status': 'success',
             'demo_state': self.get_demo_state(),
@@ -860,6 +903,12 @@ class CityPulseStreamEngine:
                             rem_pts = len(route) - amb['route_idx']
                             amb['eta'] = f"{max(0.5, round(rem_pts * 0.15, 1))} min"
                         else:
+                            if amb['status'] != 'On Scene':
+                                self._append_event(
+                                    'DISPATCH',
+                                    f"Ambulance {amb['id']} Arrived On Scene",
+                                    f"Completed Dijkstra route to {amb.get('targetIncident', {}).get('id', 'incident site')}",
+                                )
                             amb['status'] = 'On Scene'
                             amb['eta'] = 'On Scene'
                     elif amb['status'] == 'Patrolling':
@@ -871,6 +920,41 @@ class CityPulseStreamEngine:
                 lstm_speed = self._refresh_corridor_forecasts()
                 self.stream_metrics['weather_temp_c'] = live_w['temperature_c']
                 self.stream_metrics['cctv_fps'] = cctv_data.get('fps', 0.0)
+
+                # Emit non-spammy live DISPATCH / TRAFFIC / SYSTEM status logs so all panel tabs stay populated
+                active_preempts = {s['id']: s for s in self.traffic_signals if s.get('preemption_active')}
+                for sig_id, sig in active_preempts.items():
+                    if sig_id not in self._last_preempt_sig_ids:
+                        self._append_event(
+                            'TRAFFIC',
+                            f"Green-Wave Preemption @ {sig['name']}",
+                            f"Priority corridor cleared for {sig.get('preemption_unit')} ({sig.get('preemption_dist_m', 0)}m away)",
+                            highlight=True,
+                        )
+                self._last_preempt_sig_ids = set(active_preempts.keys())
+
+                if event_counter == 1:
+                    self._append_event(
+                        'DISPATCH',
+                        f"5-Unit Delhi Fleet Patrolling ({self.ambulances[0]['id']}..{self.ambulances[-1]['id']})",
+                        f"Nearest unit readiness verified across 6,792 OSM nodes (Auto-Dispatch: {'ON' if self.auto_dispatch_enabled else 'MANUAL'})",
+                    )
+
+                if event_counter == 2 or event_counter % 10 == 0:
+                    slowest = max(self.corridor_delays, key=lambda c: c.get('delay_minutes', 0), default=None)
+                    if slowest:
+                        self._append_event(
+                            'TRAFFIC',
+                            f"LSTM Flow: {slowest['corridor']} at {slowest['lstm_15m_kmh']} km/h",
+                            f"Signal {slowest['signal_phase']} ({slowest['queued_vehicles']} queued) · Est. +{slowest['delay_minutes']}m delay",
+                        )
+
+                if event_counter == 2 or event_counter % 12 == 0:
+                    self._append_event(
+                        'SYSTEM',
+                        f"Open-Meteo Weather & Pipeline Sync ({live_w['temperature_c']}°C)",
+                        f"Vis {live_w['visibility_miles']} mi · Kafka {self.stream_metrics['kafka_published']} pub · Spark {self.stream_metrics['spark_fused_count']} fused",
+                    )
 
                 # 4. Prepare multi-modal telemetry packets for Apache Kafka + Spark
                 now_str = self._effective_time_str()

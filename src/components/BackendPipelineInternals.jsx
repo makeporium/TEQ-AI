@@ -167,7 +167,7 @@ const BackendPipelineInternals = ({ streamMetrics, cctvAnalysis, onOpenYoloInspe
                 <span>Real Apache Kafka KRaft Broker Topic Telemetry</span>
               </h3>
               <p className="text-[11px] text-[#5c6370] font-sans mb-3">
-                Single-node Apache Kafka 4.1.2 KRaft broker running natively on Java 24 at {kb.bootstrap_servers || 'localhost:9092'}. Offsets update live from `KafkaProducer` / `KafkaConsumer`.
+                Single-node Apache Kafka 4.1.2 KRaft broker running natively on Java 24 at {kb.bootstrap_servers || 'localhost:9092'}. Each topic uses <strong>1 partition (Partition 0)</strong>; <strong>Latest Offset</strong> increments live per message across both `KafkaProducer` and Spark&apos;s `fused-events` consumer.
               </p>
 
               <div className="overflow-x-auto">

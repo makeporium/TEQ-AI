@@ -118,6 +118,12 @@ class KafkaBridge:
                         if not self._running:
                             break
                         self.messages_consumed += 1
+                        prev = self.topic_offsets.get(record.topic)
+                        if not prev or record.offset >= prev.get("offset", -1):
+                            self.topic_offsets[record.topic] = {
+                                "partition": record.partition,
+                                "offset": record.offset,
+                            }
                         metadata = {
                             "transport": "apache_kafka",
                             "kafka_connected": True,

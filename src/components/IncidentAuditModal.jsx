@@ -134,7 +134,7 @@ const IncidentAuditModal = ({
                 <span className="text-[#666d7a]">Pipeline Lineage:</span><br />
                 <strong>
                   {ml.spark_joined
-                    ? `Kafka (P:${ml.kafka_partition ?? 0} Off:${ml.kafka_offset ?? 0}) -> Spark Fused (${ml.spark_vector_size || 8} feats)`
+                    ? `Kafka (P:${ml.kafka_partition ?? 0} Off:${ml.kafka_offset ?? '—'}) -> Spark Fused (${ml.spark_vector_size || 8} feats)`
                     : (incident.source || 'Local Stream Loop')}
                 </strong>
               </div>

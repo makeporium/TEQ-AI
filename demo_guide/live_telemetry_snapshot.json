@@ -1,0 +1,251 @@
+{
+  "demo_control": {
+    "status": "success",
+    "demo_state": {
+      "auto_dispatch_enabled": false,
+      "demo_speed_multiplier": 1,
+      "sim_clock_offset_minutes": 0,
+      "sim_time": "12:36:30",
+      "manual_signal_override": null
+    },
+    "intersection_state": {
+      "corridor_name": "India Gate C-Hexagon / AIIMS Corridor",
+      "ns_light": "GREEN",
+      "ew_light": "RED",
+      "mode_label": "ADAPTIVE QUEUE BALANCING",
+      "densities": {
+        "North": 2,
+        "South": 2,
+        "East": 2,
+        "West": 1
+      },
+      "formula_breakdown": {
+        "ns_queue": 4,
+        "ew_queue": 3,
+        "ns_delay_min": 6,
+        "ew_delay_min": 0,
+        "ns_formula": "min(12, max(1, yolo_veh(1) + ns_delay(6)//2)) = 4",
+        "ew_formula": "min(12, max(1, round(3 + ew_delay(0)/2))) = 3"
+      },
+      "preemption_active": false,
+      "preemption_unit": null,
+      "reason": "Adaptive Priority -> N/S Corridor (NS Queue 4 >= EW 3, LSTM 49.3 km/h)",
+      "lstm_corridor_speed_kmh": 49.3,
+      "yolo_vehicles_observed": 1,
+      "diversion_active": false,
+      "updated_at": "12:36:30"
+    }
+  },
+  "cctv_current": {
+    "status": "success",
+    "current_video": "RoadAccidents014_x264.mp4",
+    "data": {
+      "timestamp": "12:36:30",
+      "camera_id": "CAM-DEL-BK-03",
+      "road": "Barakhamba Road",
+      "lat": 28.6295,
+      "lng": 77.2285,
+      "video_file": "RoadAccidents014_x264.mp4",
+      "category": "Accident",
+      "playback_mode": "playing",
+      "vehicles_detected": 1,
+      "cars": 1,
+      "trucks": 0,
+      "motorcycles": 0,
+      "buses": 0,
+      "anomaly_score": 0.15,
+      "collision_flag": false,
+      "fps": 26.7,
+      "source_fps": 30.0,
+      "inference_ms": 34.5,
+      "preprocess_ms": 1.4,
+      "postprocess_ms": 0.87,
+      "frame_num": 201,
+      "total_frames": 11895,
+      "resolution": [
+        320,
+        240
+      ],
+      "conf_threshold": 0.25,
+      "iou_threshold": 0.08,
+      "detections": [
+        {
+          "id": 1,
+          "label": "car",
+          "coco_class_id": 2,
+          "conf": 0.5028,
+          "conf_pct": 50.3,
+          "bbox": [
+            132,
+            108,
+            145,
+            121
+          ],
+          "width_px": 13,
+          "height_px": 13,
+          "area_px": 169,
+          "centroid": [
+            138,
+            114
+          ],
+          "displacement_px": 0.0
+        }
+      ],
+      "iou_pairs": [],
+      "calculation_breakdown": {
+        "model_name": "yolov8n.pt",
+        "classes_monitored": {
+          "2": "car",
+          "3": "motorcycle",
+          "5": "bus",
+          "7": "truck"
+        },
+        "base_score": 0.15,
+        "vehicle_count": 1,
+        "density_boost_applied": false,
+        "max_iou_observed": 0.0,
+        "iou_threshold": 0.08,
+        "conf_threshold": 0.25,
+        "collision_rule_triggered": false,
+        "final_anomaly_score": 0.15,
+        "preprocess_ms": 1.4,
+        "inference_ms": 34.5,
+        "postprocess_ms": 0.87,
+        "total_pipeline_ms": 37.46,
+        "downstream_flow": "YOLO frame analysis -> Kafka topic cctv-events -> PySpark spatial-temporal join -> Kafka fused-events -> RF/XGBoost severity -> SQLite & Dashboard"
+      },
+      "preview_image_path": "/api/cctv/frame"
+    }
+  },
+  "latest_incident": {
+    "id": "INC-CCTV-0105",
+    "type": "Possible Road Incident",
+    "severity": 3,
+    "severity_label": "High",
+    "lat": 28.6295,
+    "lng": 77.2285,
+    "road": "Barakhamba Road",
+    "description": "apache_spark_fused_event [CAM-DEL-BK-03]: YOLOv8 overlap flagged frame 16 in RoadAccidents014_x264.mp4.",
+    "timestamp": "12:36:30",
+    "status": "Needs Operator Review",
+    "source": "apache_spark_fused_event",
+    "ml_metadata": {
+      "rf_confidence": 33.4,
+      "xgb_severity": "High",
+      "predicted_speed_15m": 49.3,
+      "forecast_data_source": "rolling_corridor_telemetry_plus_synthetic_lstm",
+      "camera_id": "CAM-DEL-BK-03",
+      "camera_anomaly_score": 0.15,
+      "camera_video_file": "RoadAccidents014_x264.mp4",
+      "camera_frame_num": 16,
+      "manual_review_required": true,
+      "recommended_unit": "AMB-03",
+      "recommended_eta_min": 4.1,
+      "recommended_distance_m": 2075,
+      "calculation_trace": {
+        "rf_input_features": {
+          "Temperature(F)": 70.7,
+          "Humidity(%)": 57.0,
+          "Visibility(mi)": 4.7,
+          "Wind_Speed(mph)": 1.1,
+          "Precipitation(in)": 0.0,
+          "Traffic_Signal": 0,
+          "Junction": 0,
+          "Crossing": 0,
+          "Is_Day": 1,
+          "Hour": 12,
+          "DayOfWeek": 2,
+          "Month": 12
+        },
+        "rf_incident_probability_pct": 33.4,
+        "severity_breakdown": {
+          "xgb_base_level": 2,
+          "xgb_base_label": "Moderate",
+          "xgb_probabilities": {
+            "Low": 0.1,
+            "Moderate": 67.8,
+            "High": 32.1,
+            "Critical": 0.1
+          },
+          "vision_anomaly_score": 0.15,
+          "vehicles_detected": 0,
+          "speed_drop_pct": 61.5,
+          "acoustic_peak_db": 95.8,
+          "final_level": 3,
+          "final_label": "High",
+          "rule_reasons": [
+            "XGBoost SMOTE v2 base = Moderate (Lv.2)",
+            "Escalated to High (Lv.3): Vision IoU anomaly=0.15, speed_drop=61.5%, peak=95.8 dB"
+          ]
+        },
+        "lstm_corridor_speed_15m": 49.3,
+        "candidate_unit_etas": [
+          {
+            "ambulance_id": "AMB-03",
+            "eta_minutes": 4.1,
+            "distance_meters": 2075,
+            "nodes": 23
+          },
+          {
+            "ambulance_id": "AMB-01",
+            "eta_minutes": 6.5,
+            "distance_meters": 3499,
+            "nodes": 46
+          },
+          {
+            "ambulance_id": "AMB-05",
+            "eta_minutes": 9.1,
+            "distance_meters": 5259,
+            "nodes": 59
+          },
+          {
+            "ambulance_id": "AMB-02",
+            "eta_minutes": 9.8,
+            "distance_meters": 5852,
+            "nodes": 72
+          },
+          {
+            "ambulance_id": "AMB-04",
+            "eta_minutes": 10.7,
+            "distance_meters": 6633,
+            "nodes": 72
+          }
+        ],
+        "yolo_iou_pairs": [],
+        "yolo_detections_count": 1,
+        "automation_mode": "OPERATOR_APPROVAL_REQUIRED"
+      },
+      "observed_speed_kmh": 18.5,
+      "speed_drop_pct": 61.5,
+      "acoustic_peak_db": 95.8
+    }
+  },
+  "fused_event": {
+    "topic": "fused-events",
+    "transport": "apache_kafka",
+    "kafka_connected": true,
+    "partition": 0,
+    "offset": 42145,
+    "broker_timestamp_ms": 1796195188632,
+    "camera_id": "CAM-DEL-LD-05",
+    "video_file": "RoadAccidents011_x264.mp4",
+    "frame_num": 508,
+    "road": "Lodhi Road Corridor",
+    "event_time": "2026-12-02 12:36:26.340365",
+    "lat": 28.589,
+    "lng": 77.221,
+    "vehicles_detected": 7,
+    "cctv_anomaly": 0.901,
+    "cctv_collision": true,
+    "observed_speed_kmh": 13.1,
+    "speed_drop_pct": 72.7,
+    "acoustic_peak_db": 96.4,
+    "acoustic_signature": "SIM_CRASH_DECEL",
+    "temperature_f": 70.7,
+    "humidity_pct": 57.0,
+    "visibility_mi": 4.7,
+    "wind_speed_mph": 1.1,
+    "precipitation_in": 0.0,
+    "vector_size": 8
+  }
+}

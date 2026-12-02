@@ -1,0 +1,393 @@
+{
+  "cctv_analysis": {
+    "timestamp": "12:36:42",
+    "camera_id": "CAM-DEL-IG-01",
+    "road": "India Gate C-Hexagon",
+    "lat": 28.6129,
+    "lng": 77.2295,
+    "video_file": "RoadAccidents010_x264.mp4",
+    "category": "Accident",
+    "playback_mode": "playing",
+    "vehicles_detected": 4,
+    "cars": 4,
+    "trucks": 0,
+    "motorcycles": 0,
+    "buses": 0,
+    "anomaly_score": 0.891,
+    "collision_flag": true,
+    "fps": 17.29,
+    "source_fps": 30.0,
+    "inference_ms": 54.4,
+    "preprocess_ms": 1.89,
+    "postprocess_ms": 0.89,
+    "frame_num": 29,
+    "total_frames": 528,
+    "resolution": [
+      320,
+      240
+    ],
+    "conf_threshold": 0.25,
+    "iou_threshold": 0.08,
+    "detections": [
+      {
+        "id": 1,
+        "label": "car",
+        "coco_class_id": 2,
+        "conf": 0.8898,
+        "conf_pct": 89.0,
+        "bbox": [
+          133,
+          1,
+          248,
+          40
+        ],
+        "width_px": 115,
+        "height_px": 39,
+        "area_px": 4485,
+        "centroid": [
+          190,
+          20
+        ],
+        "displacement_px": 1.0
+      },
+      {
+        "id": 2,
+        "label": "car",
+        "coco_class_id": 2,
+        "conf": 0.8502,
+        "conf_pct": 85.0,
+        "bbox": [
+          88,
+          25,
+          261,
+          100
+        ],
+        "width_px": 173,
+        "height_px": 75,
+        "area_px": 12975,
+        "centroid": [
+          174,
+          62
+        ],
+        "displacement_px": 1.0
+      },
+      {
+        "id": 3,
+        "label": "car",
+        "coco_class_id": 2,
+        "conf": 0.5469,
+        "conf_pct": 54.7,
+        "bbox": [
+          254,
+          6,
+          309,
+          45
+        ],
+        "width_px": 55,
+        "height_px": 39,
+        "area_px": 2145,
+        "centroid": [
+          281,
+          25
+        ],
+        "displacement_px": 2.2
+      },
+      {
+        "id": 4,
+        "label": "car",
+        "coco_class_id": 2,
+        "conf": 0.5125,
+        "conf_pct": 51.2,
+        "bbox": [
+          0,
+          0,
+          58,
+          31
+        ],
+        "width_px": 58,
+        "height_px": 31,
+        "area_px": 1798,
+        "centroid": [
+          29,
+          15
+        ],
+        "displacement_px": 0.0
+      }
+    ],
+    "iou_pairs": [
+      {
+        "pair": "#1 car vs #2 car",
+        "intersection_px": 1725,
+        "union_px": 15735,
+        "area_a": 4485,
+        "area_b": 12975,
+        "iou": 0.1096,
+        "centroid_distance_px": 44.9,
+        "triggered": true,
+        "inter_box": [
+          133,
+          25,
+          248,
+          40
+        ]
+      },
+      {
+        "pair": "#2 car vs #3 car",
+        "intersection_px": 140,
+        "union_px": 14980,
+        "area_a": 12975,
+        "area_b": 2145,
+        "iou": 0.0093,
+        "centroid_distance_px": 113.2,
+        "triggered": false,
+        "inter_box": [
+          254,
+          25,
+          261,
+          45
+        ]
+      },
+      {
+        "pair": "#1 car vs #3 car",
+        "intersection_px": 0,
+        "union_px": 6630,
+        "area_a": 4485,
+        "area_b": 2145,
+        "iou": 0.0,
+        "centroid_distance_px": 91.1,
+        "triggered": false,
+        "inter_box": null
+      },
+      {
+        "pair": "#2 car vs #4 car",
+        "intersection_px": 0,
+        "union_px": 14773,
+        "area_a": 12975,
+        "area_b": 1798,
+        "iou": 0.0,
+        "centroid_distance_px": 152.4,
+        "triggered": false,
+        "inter_box": null
+      },
+      {
+        "pair": "#1 car vs #4 car",
+        "intersection_px": 0,
+        "union_px": 6283,
+        "area_a": 4485,
+        "area_b": 1798,
+        "iou": 0.0,
+        "centroid_distance_px": 161.1,
+        "triggered": false,
+        "inter_box": null
+      },
+      {
+        "pair": "#3 car vs #4 car",
+        "intersection_px": 0,
+        "union_px": 3943,
+        "area_a": 2145,
+        "area_b": 1798,
+        "iou": 0.0,
+        "centroid_distance_px": 252.2,
+        "triggered": false,
+        "inter_box": null
+      }
+    ],
+    "calculation_breakdown": {
+      "model_name": "yolov8n.pt",
+      "classes_monitored": {
+        "2": "car",
+        "3": "motorcycle",
+        "5": "bus",
+        "7": "truck"
+      },
+      "base_score": 0.15,
+      "vehicle_count": 4,
+      "density_boost_applied": false,
+      "max_iou_observed": 0.1096,
+      "iou_threshold": 0.08,
+      "conf_threshold": 0.25,
+      "collision_rule_triggered": true,
+      "final_anomaly_score": 0.891,
+      "preprocess_ms": 1.89,
+      "inference_ms": 54.4,
+      "postprocess_ms": 0.89,
+      "total_pipeline_ms": 57.83,
+      "downstream_flow": "YOLO frame analysis -> Kafka topic cctv-events -> PySpark spatial-temporal join -> Kafka fused-events -> RF/XGBoost severity -> SQLite & Dashboard"
+    },
+    "preview_image_path": "/api/cctv/frame"
+  },
+  "incident": {
+    "id": "INC-CCTV-0106",
+    "type": "Possible Road Incident",
+    "severity": 3,
+    "severity_label": "High",
+    "lat": 28.6129,
+    "lng": 77.2295,
+    "road": "India Gate C-Hexagon",
+    "description": "apache_spark_fused_event [CAM-DEL-IG-01]: YOLOv8 overlap flagged frame 16 in RoadAccidents010_x264.mp4.",
+    "timestamp": "12:36:42",
+    "status": "Needs Operator Review",
+    "source": "apache_spark_fused_event",
+    "ml_metadata": {
+      "rf_confidence": 33.4,
+      "xgb_severity": "High",
+      "predicted_speed_15m": 48.3,
+      "forecast_data_source": "rolling_corridor_telemetry_plus_synthetic_lstm",
+      "camera_id": "CAM-DEL-IG-01",
+      "camera_anomaly_score": 0.891,
+      "camera_video_file": "RoadAccidents010_x264.mp4",
+      "camera_frame_num": 16,
+      "manual_review_required": true,
+      "recommended_unit": "AMB-01",
+      "recommended_eta_min": 5.9,
+      "recommended_distance_m": 3365,
+      "calculation_trace": {
+        "rf_input_features": {
+          "Temperature(F)": 70.7,
+          "Humidity(%)": 57.0,
+          "Visibility(mi)": 4.7,
+          "Wind_Speed(mph)": 1.1,
+          "Precipitation(in)": 0.0,
+          "Traffic_Signal": 0,
+          "Junction": 0,
+          "Crossing": 0,
+          "Is_Day": 1,
+          "Hour": 12,
+          "DayOfWeek": 2,
+          "Month": 12
+        },
+        "rf_incident_probability_pct": 33.4,
+        "severity_breakdown": {
+          "xgb_base_level": 2,
+          "xgb_base_label": "Moderate",
+          "xgb_probabilities": {
+            "Low": 0.1,
+            "Moderate": 67.8,
+            "High": 32.1,
+            "Critical": 0.1
+          },
+          "vision_anomaly_score": 0.891,
+          "vehicles_detected": 5,
+          "speed_drop_pct": 61.5,
+          "acoustic_peak_db": 95.8,
+          "final_level": 3,
+          "final_label": "High",
+          "rule_reasons": [
+            "XGBoost SMOTE v2 base = Moderate (Lv.2)",
+            "Escalated to High (Lv.3): Vision IoU anomaly=0.89, speed_drop=61.5%, peak=95.8 dB"
+          ]
+        },
+        "lstm_corridor_speed_15m": 48.3,
+        "candidate_unit_etas": [
+          {
+            "ambulance_id": "AMB-01",
+            "eta_minutes": 5.9,
+            "distance_meters": 3365,
+            "nodes": 29
+          },
+          {
+            "ambulance_id": "AMB-02",
+            "eta_minutes": 6.1,
+            "distance_meters": 3483,
+            "nodes": 39
+          },
+          {
+            "ambulance_id": "AMB-03",
+            "eta_minutes": 6.4,
+            "distance_meters": 4043,
+            "nodes": 46
+          },
+          {
+            "ambulance_id": "AMB-04",
+            "eta_minutes": 7.1,
+            "distance_meters": 4927,
+            "nodes": 42
+          },
+          {
+            "ambulance_id": "AMB-05",
+            "eta_minutes": 11.8,
+            "distance_meters": 7384,
+            "nodes": 89
+          }
+        ],
+        "yolo_iou_pairs": [
+          {
+            "pair": "#1 car vs #2 car",
+            "intersection_px": 1725,
+            "union_px": 15347,
+            "area_a": 4370,
+            "area_b": 12702,
+            "iou": 0.1124,
+            "centroid_distance_px": 43.1,
+            "triggered": true,
+            "inter_box": [
+              133,
+              25,
+              248,
+              40
+            ]
+          },
+          {
+            "pair": "#4 car vs #5 car",
+            "intersection_px": 132,
+            "union_px": 2992,
+            "area_a": 2035,
+            "area_b": 1089,
+            "iou": 0.0441,
+            "centroid_distance_px": 31.0,
+            "triggered": false,
+            "inter_box": [
+              264,
+              38,
+              297,
+              42
+            ]
+          },
+          {
+            "pair": "#2 car vs #4 car",
+            "intersection_px": 136,
+            "union_px": 14601,
+            "area_a": 12702,
+            "area_b": 2035,
+            "iou": 0.0093,
+            "centroid_distance_px": 112.6,
+            "triggered": false,
+            "inter_box": [
+              253,
+              25,
+              261,
+              42
+            ]
+          },
+          {
+            "pair": "#1 car vs #4 car",
+            "intersection_px": 0,
+            "union_px": 6405,
+            "area_a": 4370,
+            "area_b": 2035,
+            "iou": 0.0,
+            "centroid_distance_px": 90.0,
+            "triggered": false,
+            "inter_box": null
+          },
+          {
+            "pair": "#1 car vs #5 car",
+            "intersection_px": 0,
+            "union_px": 5459,
+            "area_a": 4370,
+            "area_b": 1089,
+            "iou": 0.0,
+            "centroid_distance_px": 95.9,
+            "triggered": false,
+            "inter_box": null
+          }
+        ],
+        "yolo_detections_count": 5,
+        "automation_mode": "OPERATOR_APPROVAL_REQUIRED"
+      },
+      "observed_speed_kmh": 18.5,
+      "speed_drop_pct": 61.5,
+      "acoustic_peak_db": 95.8
+    }
+  }
+}

@@ -139,6 +139,7 @@ const IntersectionSimulation = ({
           <MapContainer
             center={[28.6139, 77.2180]}
             zoom={13}
+            preferCanvas={true}
             style={{ width: '100%', height: '100%', background: '#e9e7dc' }}
           >
             <TileLayer

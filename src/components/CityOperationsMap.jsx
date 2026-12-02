@@ -240,7 +240,7 @@ const CityOperationsMap = ({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#16a34a] border border-[#0f172a] shrink-0" />
-                  <span><strong>Green:</strong> Diverted via OSM bypass (-28% jam)</span>
+                  <span><strong>Green:</strong> Diverted via OSM bypass (affected corridors)</span>
                 </div>
               </div>
 
@@ -278,6 +278,7 @@ const CityOperationsMap = ({
         <MapContainer
           center={defaultCenter}
           zoom={13}
+          preferCanvas={true}
           style={{ width: '100%', height: '100%', background: '#e9e7dc' }}
           zoomControl={false}
         >

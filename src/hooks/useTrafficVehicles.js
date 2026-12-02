@@ -86,8 +86,18 @@ export const FALLBACK_SIGNALS = [
   { id: 'SIG-DEL-CK-06', name: 'Chanakyapuri Corridor', lat: 28.5990, lng: 77.1950, primary_axis: 'NS', ns_light: 'RED', ew_light: 'GREEN', mode_label: 'ADAPTIVE QUEUE BALANCING', ns_queue: 2, ew_queue: 3, lstm_speed_kmh: 46, reason: 'Adaptive Priority -> E/W' }
 ];
 
+const CARS_PER_CORRIDOR = 16; // 16 x 6 OSM corridors = 96 continuous vehicles across Central Delhi
+
 const approxDistKm = (lat1, lng1, lat2, lng2) =>
   Math.hypot((lat1 - lat2) * 111.0, (lng1 - lng2) * 97.0);
+
+const corridorPassesNearPoint = (polyline, targetLat, targetLng, maxKm = 1.6) => {
+  if (!polyline || targetLat == null || targetLng == null) return false;
+  for (const pt of polyline) {
+    if (approxDistKm(pt[0], pt[1], targetLat, targetLng) <= maxKm) return true;
+  }
+  return false;
+};
 
 const interpolatePolyline = (polyline, t) => {
   if (!polyline || polyline.length === 0) return [28.6139, 77.215];
@@ -106,16 +116,16 @@ const interpolatePolyline = (polyline, t) => {
 
 const createInitialSeeds = (corridorCount) => {
   const seeds = [];
-  const totalPerCorridor = 6;
   for (let cIdx = 0; cIdx < corridorCount; cIdx++) {
-    for (let k = 0; k < totalPerCorridor; k++) {
+    for (let k = 0; k < CARS_PER_CORRIDOR; k++) {
+      const jitter = ((cIdx * 13 + k * 7) % 11) * 0.004;
       seeds.push({
         id: `VEH-${cIdx + 1}-${k + 1}`,
         corridorIdx: cIdx,
-        t: ((k / totalPerCorridor) + cIdx * 0.07) % 1.0,
+        t: ((k / CARS_PER_CORRIDOR) + cIdx * 0.05 + jitter) % 1.0,
         dir: k % 2 === 0 ? 1 : -1,
-        laneOffset: (k % 2 === 0 ? 1 : -1) * 0.00022,
-        divertEligible: k < 3,
+        laneOffset: (k % 2 === 0 ? 1 : -1) * 0.00024,
+        divertEligible: k % 2 === 0,
         speedKmh: 42,
         status: 'FREE_FLOW'
       });
@@ -125,8 +135,8 @@ const createInitialSeeds = (corridorCount) => {
 };
 
 /**
- * Animates civilian vehicles continuously along Central Delhi OSM corridors & active diversion bypass
- * without resetting progress when WebSocket telemetry snapshots arrive every 2.5s.
+ * Mesoscopic continuous vehicle simulation driven by backend corridor speeds, active red/green signals,
+ * incident congestion radii, and localized OSM diversion detours.
  */
 export const useTrafficVehicles = ({
   corridorRoadPaths = [],
@@ -143,7 +153,7 @@ export const useTrafficVehicles = ({
   const corridorCount = effectiveCorridors.length;
 
   const vehiclesRef = useRef(null);
-  if (!vehiclesRef.current || vehiclesRef.current.length !== corridorCount * 6) {
+  if (!vehiclesRef.current || vehiclesRef.current.length !== corridorCount * CARS_PER_CORRIDOR) {
     vehiclesRef.current = createInitialSeeds(corridorCount);
   }
 
@@ -174,12 +184,20 @@ export const useTrafficVehicles = ({
     const stepTick = () => {
       const env = latestEnvRef.current;
       const delayMap = new Map((env.corridorDelays || []).map(d => [d.corridor, d.current_kmh]));
+      const divLat = env.activeDiversion?.incident_lat;
+      const divLng = env.activeDiversion?.incident_lng;
+
+      // Only corridors passing near the crash zone divert onto the active OSM bypass
+      const nearCorridorMask = env.effectiveCorridors.map((corr) =>
+        env.hasDiversion ? corridorPassesNearPoint(corr.polyline, divLat, divLng, 1.45) : false
+      );
 
       vehiclesRef.current = vehiclesRef.current.map((v) => {
-        const corr = env.effectiveCorridors[v.corridorIdx % env.effectiveCorridors.length];
+        const cIdx = v.corridorIdx % env.effectiveCorridors.length;
+        const corr = env.effectiveCorridors[cIdx];
         if (!corr?.polyline || corr.polyline.length < 2) return v;
 
-        const useDivert = Boolean(env.hasDiversion && v.divertEligible);
+        const useDivert = Boolean(env.hasDiversion && nearCorridorMask[cIdx] && v.divertEligible);
         const line = useDivert ? env.activeDiversion.polyline : corr.polyline;
         const axis = corr.axis || 'NS';
 
@@ -215,7 +233,7 @@ export const useTrafficVehicles = ({
           }
         }
 
-        const dtFactor = (targetSpeed / 45.0) * 0.0095 * Math.max(1, env.speedMultiplier);
+        const dtFactor = (targetSpeed / 45.0) * 0.0082 * Math.max(1, env.speedMultiplier);
         let nextT = v.t + v.dir * dtFactor;
         let nextDir = v.dir;
         if (nextT >= 1.0) {
@@ -242,7 +260,7 @@ export const useTrafficVehicles = ({
     };
 
     stepTick();
-    const timer = setInterval(stepTick, 130);
+    const timer = setInterval(stepTick, 140);
     return () => clearInterval(timer);
   }, [enabled, corridorCount]);
 

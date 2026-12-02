@@ -65,12 +65,12 @@ export const TrafficVehiclesLayer = ({ vehicles = [], showRoadSpines = false, co
         <CircleMarker
           key={v.id}
           center={[v.lat, v.lng]}
-          radius={v.status === 'DIVERTED' || v.status === 'CONGESTED' ? 6.0 : 5.2}
+          radius={v.status === 'DIVERTED' || v.status === 'CONGESTED' ? 5.2 : 4.3}
           pathOptions={{
             color: '#0f172a',
-            weight: 1.5,
+            weight: 1.2,
             fillColor: color,
-            fillOpacity: 0.96
+            fillOpacity: 0.95
           }}
         >
           <Tooltip direction="top" offset={[0, -4]} opacity={0.95}>

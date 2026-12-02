@@ -518,7 +518,7 @@ class CityPulseStreamEngine:
         self._broker_metadata[topic] = metadata
         self.latest_kafka_payloads[topic] = {"topic": topic, **metadata, **payload}
 
-        if topic == 'cctv-events' and not self.stream_metrics['spark_enabled']:
+        if topic == 'cctv-events' and (not self.stream_metrics['spark_enabled'] or not self.stream_metrics['spark_connected']):
             live_w = weather_service.get_current_weather()
             self._create_video_candidate(payload, live_w, 'apache_kafka_recorded_video_replay')
         elif topic == 'fused-events':

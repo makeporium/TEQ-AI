@@ -11,16 +11,19 @@ import { API_BASE } from '../services/apiService';
 
 const IncidentResponsePanel = ({
   selectedIncident,
+  selectedCamera = null,
   incidents = [],
   ambulances = [],
   demoState = null,
   onSelectIncident,
+  onClearSelectedCamera,
   onDispatch,
   onDivert,
   onNotifyHospitals,
   onOpenAudit,
   onOpenYoloInspector,
   onInspectIncident,
+  onInspectCamera,
   cctvAnalysis = null
 }) => {
   const [selectedAmbulanceId, setSelectedAmbulanceId] = useState('AMB-01');
@@ -71,7 +74,11 @@ const IncidentResponsePanel = ({
     }
   };
 
-  const frameStamp = cctvAnalysis?.frame_num ?? cctvAnalysis?.timestamp ?? 'init';
+  const activeCam = selectedCamera || cctvAnalysis;
+  const frameStamp = activeCam?.frame_num ?? activeCam?.timestamp ?? 'init';
+  const camFrameUrl = selectedCamera
+    ? `${API_BASE}/api/cctv/frame?camera_id=${encodeURIComponent(selectedCamera.camera_id)}&t=${encodeURIComponent(frameStamp)}`
+    : `${API_BASE}/api/cctv/frame?t=${encodeURIComponent(frameStamp)}`;
 
   return (
     <div className="arch-panel rounded-none border border-[#c8c5b8] flex flex-col h-full bg-[#fcfbf9] overflow-hidden">
@@ -119,10 +126,27 @@ const IncidentResponsePanel = ({
 
         {/* CCTV Camera Thumbnail & Full Inspector Link */}
         <div className="border-b border-[#eceae0] pb-3 space-y-2">
+          {selectedCamera && (
+            <div className="flex items-center justify-between bg-[#f5f3ff] border border-[#ddd6fe] rounded px-2 py-1 text-[10px]">
+              <span className="font-bold text-[#6d28d9]">
+                📹 {selectedCamera.camera_id} SELECTED
+              </span>
+              {onClearSelectedCamera && (
+                <button
+                  onClick={onClearSelectedCamera}
+                  className="text-[#5c6370] hover:text-[#14171a] font-bold"
+                  title="Return to incident view"
+                >
+                  ✕ CLEAR
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="flex gap-3 items-start">
             <div className="relative w-28 h-20 bg-[#14171a] rounded overflow-hidden border border-[#555a66] shrink-0">
               <img
-                src={`${API_BASE}/api/cctv/frame?t=${encodeURIComponent(frameStamp)}`}
+                src={camFrameUrl}
                 alt="Live YOLO CCTV Analysis"
                 className="w-full h-full object-cover"
                 onError={(e) => { e.target.src = '/cctv_live_frame.jpg'; }}
@@ -131,33 +155,42 @@ const IncidentResponsePanel = ({
 
               <div className="absolute top-1 left-1 bg-black/75 text-[8px] text-emerald-400 px-1 py-0.2 rounded flex items-center gap-1">
                 <span className="w-1 h-1 rounded-full bg-emerald-400 animate-ping" />
-                <span>#{cctvAnalysis?.frame_num ?? 0}</span>
+                <span>#{activeCam?.frame_num ?? 0}</span>
               </div>
               <div className={`absolute bottom-1 right-1 text-[8px] px-1 py-0.2 rounded font-bold text-white ${
-                cctvAnalysis?.collision_flag ? 'bg-red-600/90' : 'bg-emerald-700/80'
+                activeCam?.collision_flag ? 'bg-red-600/90' : 'bg-emerald-700/80'
               }`}>
-                {cctvAnalysis?.collision_flag ? 'OVERLAP' : 'YOLOv8'}
+                {activeCam?.collision_flag ? 'OVERLAP' : 'YOLOv8'}
               </div>
             </div>
 
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-bold text-[#14171a] leading-tight truncate" style={{ fontFamily: "'Oswald', sans-serif" }}>
-                {currentIncident.road}
+                {selectedCamera ? selectedCamera.road : currentIncident.road}
               </h3>
               <div className="text-[10px] text-[#5c6370] font-mono mt-0.5 truncate">
-                ID: <strong className="text-[#14171a]">{currentIncident.id}</strong> · {currentIncident.timestamp || 'Live'}
+                {selectedCamera
+                  ? <>CLIP: <strong className="text-[#14171a]">{selectedCamera.video_file}</strong></>
+                  : <>ID: <strong className="text-[#14171a]">{currentIncident.id}</strong> · {currentIncident.timestamp || 'Live'}</>}
               </div>
 
               <div className="mt-1.5 space-y-0.5 text-[11px] text-[#333740] font-sans">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[#c92a2a]">📍</span>
-                  <span>{currentIncident.lat}, {currentIncident.lng}</span>
+                  <span>{selectedCamera ? `${selectedCamera.lat}, ${selectedCamera.lng}` : `${currentIncident.lat}, ${currentIncident.lng}`}</span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[#0284c7]">⚡</span>
-                  <span>RF: <strong>{currentIncident.ml_metadata?.rf_confidence ?? 0}%</strong> · XGB: <strong>{currentIncident.ml_metadata?.xgb_severity || currentIncident.severity_label}</strong></span>
-                </div>
-                {currentIncident.ml_metadata?.recommended_unit && (
+                {selectedCamera ? (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[#7c3aed]">📹</span>
+                    <span>Vehicles: <strong>{selectedCamera.vehicles_detected ?? 0}</strong> · Anomaly: <strong>{selectedCamera.anomaly_score ?? 0.15}</strong></span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[#0284c7]">⚡</span>
+                    <span>RF: <strong>{currentIncident.ml_metadata?.rf_confidence ?? 0}%</strong> · XGB: <strong>{currentIncident.ml_metadata?.xgb_severity || currentIncident.severity_label}</strong></span>
+                  </div>
+                )}
+                {!selectedCamera && currentIncident.ml_metadata?.recommended_unit && (
                   <div className="text-[10px] font-mono text-[#15803d] font-bold">
                     AI Best Unit: {currentIncident.ml_metadata.recommended_unit} ({currentIncident.ml_metadata.recommended_eta_min}m)
                   </div>
@@ -168,7 +201,10 @@ const IncidentResponsePanel = ({
 
           <div className="grid grid-cols-2 gap-1.5">
             <button
-              onClick={() => onInspectIncident && onInspectIncident(currentIncident)}
+              onClick={() => {
+                if (selectedCamera && onInspectCamera) onInspectCamera(selectedCamera);
+                else if (onInspectIncident) onInspectIncident(currentIncident);
+              }}
               className="py-1 px-2 bg-[#14171a] hover:bg-[#333842] text-white text-[10px] font-mono font-bold rounded flex items-center justify-center gap-1 transition-all"
             >
               <span>GOD&apos;S EYE MATH ➔</span>

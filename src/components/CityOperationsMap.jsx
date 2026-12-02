@@ -95,6 +95,7 @@ const CityOperationsMap = ({
   corridorRoadPaths = [],
   selectedIncidentId = null,
   onSelectIncident = null,
+  onSelectCamera = null,
   onInspectNode = null,
   onSignalOverride = null,
   activeDiversion = null,
@@ -370,7 +371,7 @@ const CityOperationsMap = ({
               position={[cam.lat + 0.0011, cam.lng - 0.0014]}
               icon={createCameraIcon(cam)}
               eventHandlers={{
-                click: () => onInspectNode && onInspectNode({ type: 'camera', data: cam })
+                click: () => onSelectCamera && onSelectCamera(cam.camera_id)
               }}
             >
               <Popup>

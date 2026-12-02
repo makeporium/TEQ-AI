@@ -158,7 +158,9 @@ function App() {
   }, [wsStatus]);
 
   const [selectedIncidentId, setSelectedIncidentId] = useState(null);
+  const [selectedCameraId, setSelectedCameraId] = useState(null);
   const selectedIncident = incidents.find(i => i.id === selectedIncidentId) || incidents[0] || null;
+  const selectedCamera = cameras.find(c => c.camera_id === selectedCameraId) || null;
 
   const handleDispatch = async (ambulanceId, targetIncident) => {
     const inc = targetIncident || selectedIncident || incidents[0];
@@ -271,7 +273,11 @@ function App() {
                   trafficSignals={trafficSignals}
                   corridorRoadPaths={corridorRoadPaths}
                   selectedIncidentId={selectedIncident?.id}
-                  onSelectIncident={setSelectedIncidentId}
+                  onSelectIncident={(id) => {
+                    setSelectedCameraId(null);
+                    setSelectedIncidentId(id);
+                  }}
+                  onSelectCamera={(camId) => setSelectedCameraId(camId)}
                   onInspectNode={setInspectedNode}
                   onSignalOverride={(axis, signalId) => handleDemoControl('signal_override', { axis, signal_id: signalId })}
                   activeDiversion={activeDiversion}
@@ -284,10 +290,15 @@ function App() {
               <div className="lg:col-span-3 min-h-[440px] flex flex-col">
                 <IncidentResponsePanel
                   selectedIncident={selectedIncident}
+                  selectedCamera={selectedCamera}
                   incidents={incidents}
                   ambulances={ambulances}
                   demoState={demoState}
-                  onSelectIncident={setSelectedIncidentId}
+                  onSelectIncident={(id) => {
+                    setSelectedCameraId(null);
+                    setSelectedIncidentId(id);
+                  }}
+                  onClearSelectedCamera={() => setSelectedCameraId(null)}
                   onDispatch={handleDispatch}
                   onDivert={handleDivert}
                   onNotifyHospitals={handleNotifyHospitals}
@@ -297,6 +308,7 @@ function App() {
                   }}
                   onOpenYoloInspector={() => setActiveTab('yolo')}
                   onInspectIncident={(inc) => setInspectedNode({ type: 'incident', data: inc })}
+                  onInspectCamera={(cam) => setInspectedNode({ type: 'camera', data: cam })}
                   cctvAnalysis={cctvAnalysis}
                 />
               </div>

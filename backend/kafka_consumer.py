@@ -22,7 +22,7 @@ from cctv.yolo_accident_analyzer import yolo_cctv_analyzer
 
 # Initial ambulance fleet deployed within the Central Delhi OSM graph bounding box
 DEFAULT_AMBULANCES = [
-    {'id': 'AMB-01', 'lat': 28.6245, 'lng': 77.2065, 'currentRoad': 'Connaught Outer Circle', 'status': 'Patrolling', 'targetIncident': None, 'eta': '5.0 mins', 'route_coords': [], 'route_idx': 0},
+    {'id': 'AMB-01', 'lat': 28.6210, 'lng': 77.2115, 'currentRoad': 'Patel Chowk / CP South', 'status': 'Patrolling', 'targetIncident': None, 'eta': '5.0 mins', 'route_coords': [], 'route_idx': 0},
     {'id': 'AMB-02', 'lat': 28.5835, 'lng': 77.2255, 'currentRoad': 'Lodhi Road', 'status': 'Patrolling', 'targetIncident': None, 'eta': '4.2 mins', 'route_coords': [], 'route_idx': 0},
     {'id': 'AMB-03', 'lat': 28.6345, 'lng': 77.2325, 'currentRoad': 'Barakhamba Road', 'status': 'Patrolling', 'targetIncident': None, 'eta': '3.8 mins', 'route_coords': [], 'route_idx': 0},
     {'id': 'AMB-04', 'lat': 28.6050, 'lng': 77.1915, 'currentRoad': 'Chanakyapuri Corridor', 'status': 'Patrolling', 'targetIncident': None, 'eta': '6.1 mins', 'route_coords': [], 'route_idx': 0},

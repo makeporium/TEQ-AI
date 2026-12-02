@@ -245,30 +245,54 @@ const CityOperationsMap = ({
               </div>
 
               <div className="border-t border-[#eceae0] pt-1 text-[8px] font-bold text-[#5c6370] uppercase">Signals, Nodes &amp; Routes</div>
-              <div className="grid grid-cols-1 gap-0.5">
+              <div className="grid grid-cols-1 gap-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="px-1 bg-[#14171a] text-[#22c55e] rounded text-[7.5px] font-bold shrink-0">NS/EW</span>
-                  <span>Signal Pill (Green Ring = Preempt, Amber = Hold)</span>
+                  <span className="px-1 py-0.2 bg-[#14171a] text-white rounded text-[7px] font-bold inline-flex items-center gap-0.5 shrink-0 border border-[#334155]">
+                    <span>NS</span><span className="w-1.5 h-1.5 rounded-full bg-[#22c55e] inline-block" />
+                    <span>EW</span><span className="w-1.5 h-1.5 rounded-full bg-[#ef4444] inline-block" />
+                  </span>
+                  <span>Signal Pill (Green=Preempt, Amber=Hold)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="px-1 bg-[#7c3aed] text-white rounded text-[7.5px] font-bold shrink-0">CAM</span>
-                  <span>CCTV (Purple=Live, Red=Overlap, Gray=Cached)</span>
+                  <span className="inline-flex items-center gap-0.5 shrink-0">
+                    <span className="px-1 bg-[#7c3aed] text-white rounded text-[7px] font-bold">CAM</span>
+                    <span className="px-1 bg-[#c92a2a] text-white rounded text-[7px] font-bold">!</span>
+                    <span className="px-1 bg-[#334155] text-white rounded text-[7px] font-bold">·</span>
+                  </span>
+                  <span>CCTV (Purple=Live, Red=Overlap, Slate=Cached)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#c92a2a] border border-white shrink-0" />
-                  <span>Incident Pin (Blue Ring = Selected Target)</span>
+                  <span className="w-3.5 h-3.5 rounded-full bg-[#0284c7]/25 border border-[#0284c7] inline-flex items-center justify-center shrink-0">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#0284c7] border border-white text-white text-[6px] inline-flex items-center justify-center font-bold leading-none">★</span>
+                  </span>
+                  <span>Selected Target Incident &amp; Penalty Halo</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b]/40 border border-[#f59e0b] shrink-0" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#c92a2a] border border-white shrink-0 ml-0.5" />
+                  <span>Active Unselected Incident Pin</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b]/25 border border-[#f59e0b] shrink-0 ml-0.5" />
                   <span>LSTM Corridor Delay Zone (Amber/Red Heat)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="px-1 bg-[#15803d] text-white rounded text-[7.5px] font-bold shrink-0">AMB</span>
-                  <span>Green=Patrol · Blue+Line=Dijkstra Dispatch</span>
+                  <span className="w-3.5 border-t-2 border-dashed border-[#64748b] shrink-0" />
+                  <span>OSM Arterial Corridors (10 Routes)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-0.5 bg-[#15803d] shrink-0" />
-                  <span>{hasRealDiversion ? 'Green Dash: Active 35x OSM Diversion' : 'Diversion (pending) · H = Hospitals'}</span>
+                  <span className="inline-flex items-center gap-0.5 shrink-0">
+                    <span className="px-1 bg-[#15803d] text-white rounded text-[7px] font-bold">AMB</span>
+                    <span className="px-1 bg-[#0284c7] text-white rounded text-[7px] font-bold">➔</span>
+                  </span>
+                  <span>Green=Patrol · Blue+Line=Dijkstra Route</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3.5 border-t-2 border-dashed border-[#15803d] shrink-0" />
+                  <span>{hasRealDiversion ? '35× Avoid-Crash OSM Diversion' : 'OSM Diversion (pending trigger)'}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-1 bg-[#14171a] text-[#ef4444] rounded text-[7.5px] font-bold shrink-0">H</span>
+                  <span>Trauma Hospitals (AIIMS, RML)</span>
                 </div>
               </div>
             </div>

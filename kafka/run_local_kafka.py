@@ -98,10 +98,18 @@ def _handle_remove_readonly(func, path, _exc_info) -> None:
 
 def reset_kraft_and_spark_state() -> None:
     """Clear KRaft metadata logs and dependent Spark offsets before reformatting."""
+    import time
     for target in (KRAFT_LOG_DIR, SPARK_CHECKPOINT_DIR):
-        if target.exists():
-            print(f"[Kafka] Clearing stale directory: {target}", flush=True)
+        if not target.exists():
+            continue
+        print(f"[Kafka] Clearing stale directory: {target}", flush=True)
+        for _ in range(5):
             shutil.rmtree(target, onerror=_handle_remove_readonly)
+            if not target.exists():
+                break
+            time.sleep(0.6)
+        if target.exists():
+            raise RuntimeError(f"Could not delete locked directory: {target}")
 
 
 def run_broker_once(server_cmd: list[str]) -> tuple[int, bool]:
@@ -121,7 +129,13 @@ def run_broker_once(server_cmd: list[str]) -> tuple[int, bool]:
         for line in proc.stdout:
             sys.stdout.write(line)
             sys.stdout.flush()
-            if "CorruptRecordException" in line or "InvalidRecordException" in line:
+            if (
+                "CorruptRecordException" in line
+                or "InvalidRecordException" in line
+                or "Found invalid offset during recovery" in line
+                or "OffsetIndex.mmap" in line
+                or "KafkaStorageException" in line
+            ):
                 saw_corrupt_record = True
         return proc.wait(), saw_corrupt_record
     except KeyboardInterrupt:

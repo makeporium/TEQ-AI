@@ -39,13 +39,15 @@ Point directly to the top-right collapsible **`MAP LEGEND & DOT COLORS`** box an
 ### B. Controlled Intersections, Cameras, Incidents & Ambulances
 | Symbol | Color / Ring Meaning | Click Action |
 | :--- | :--- | :--- |
-| **`IG-01 NS ● EW ●`** + Junction Circle | Offset SE from center (`🟢/🔴` fill). **Green outer ring + `⚡ AMB-01`** = `GREEN WAVE PREEMPTION`. **Amber ring + `DIVERT`** = `DIVERSION HOLD` holding crash approach RED. **Slate ring** = `ADAPTIVE QUEUE BALANCING`. | Click to see reason + **`Force N/S` / `Force E/W` / `Auto AI`** + **`GOD'S EYE SIGNAL MATH`**. |
+| **`IG-01 NS 🟢 EW 🔴`** + Road Junction Dot | Offset SE from center (`🟢/🔴` junction fill). **Green border + `⚡ AMB-01`** = `GREEN WAVE PREEMPTION`. **Amber border + `DIVERT`** = `DIVERSION HOLD` holding crash approach RED. **White border** = `ADAPTIVE QUEUE BALANCING`. | Click to see reason + **`Force N/S` / `Force E/W` / `Auto AI`** + **`GOD'S EYE SIGNAL MATH`**. |
 | **`📹 CAM-DEL-...`** | Offset NW from center. **Purple** = live active feed, **Red** = collision overlap triggered, **Dark Slate** = pre-warmed cached camera frame. | Click to view live/cached YOLO frame, vehicle count & pairwise IoU math. |
-| **🟡 / 🔴 Corridor Heat Halo** | Soft amber (`medium` `+3–7m` delay) or red (`high` `+8m+` delay) zone predicted 15m ahead by **PyTorch LSTM**. | Click to inspect exact 5-step LSTM speed array & delay equation. |
-| **🔴 Incident Pin (`🔵★` Selected)** | Active detected crash (`550m` Dijkstra penalty radius). Capped to `6` clean active incidents (`Normal Road` benchmark clips do not flood crash alerts). | Click to select for dispatch or open **God's Eye Calculation View** (Severity + Signals). |
-| **🚑 Ambulance (`🟩` Patrol / `🟦` Dispatched)** | `5` Central Delhi units. Dispatched units plot a **solid Blue polyline** showing shortest OSM Dijkstra path avoiding both crash zones and slow traffic corridors. | Click to inspect live Dijkstra formula & edge penalties. |
-| **Green Dashed Polyline** | `35×` incident-penalty **Computed OSM Diversion Bypass** guiding civilian cars around the blocked zone. | Triggered automatically under `AUTO-DISPATCH: ON`, or via **`COMPUTE & PLOT TRAFFIC DIVERSION`**. |
-| **`H` Markers** | **AIIMS** & **RML** trauma hospitals (`Emergency Bay 3 Reserved` on notification). | Linked in Response Panel. |
+| **🔵★ Blue Star Pin + Blue Halo** | **Selected Target Incident** currently targeted in Panel 03, framed by a translucent blue radius halo. | Click another red dot to switch target, or open **God's Eye Calculation View**. |
+| **🔴 Red Dot Pin** | **Active Unselected Incident** (`550m` Dijkstra penalty radius; capped at `6` incidents). | Click to select for dispatch. |
+| **🟡 / 🔴 Corridor Heat Circle** | Concentric amber (`medium` `+3–7m` delay) or red (`high` `+8m+` delay) ring predicted 15m ahead by **PyTorch LSTM**. | Click to inspect exact 5-step LSTM speed array & delay equation. |
+| **Dashed Slate Line (`---`)** | Monitored **10 OSM Arterial Road Corridors** carrying the 120 live cars. | Click `TRAFFIC CARS` toggle to show/hide. |
+| **🚑 Ambulance (`🟩` Patrol / `🟦` Dispatched)** + **Solid Blue Line** | `5` Central Delhi units. Dispatched units plot a **solid Blue polyline** showing shortest OSM Dijkstra path avoiding both crash zones and slow traffic corridors. | Click to inspect live Dijkstra formula & edge penalties. |
+| **Dashed Green Line** | `35×` incident-penalty **Computed OSM Diversion Bypass** guiding green diverted car dots around the crash. | Triggered automatically under `AUTO-DISPATCH: ON`, or via **`COMPUTE & PLOT TRAFFIC DIVERSION`**. |
+| **Dark `H` Badge (`H AIIMS`, `H RML`)** | Trauma hospitals (`Emergency Bay 3 Reserved` on notification). | Linked in Response Panel. |
 
 ---
 
